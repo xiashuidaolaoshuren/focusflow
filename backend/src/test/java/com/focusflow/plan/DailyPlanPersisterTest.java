@@ -10,7 +10,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.focusflow.ai.AiPlanItem;
 import com.focusflow.dependency.InheritedAssignment;
 import com.focusflow.dependency.RankingGroup;
 import com.focusflow.common.error.ConflictException;
@@ -96,7 +95,7 @@ class DailyPlanPersisterTest {
 		User owner = new User();
 		Task task = createTask(1L, "Continue work", 60, TaskStatus.IN_PROGRESS);
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 		DailyPlanSchedule schedule = sampleSchedule();
 
 		when(ownerSchedulingLock.lockCurrentOwner()).thenReturn(owner);
@@ -109,7 +108,7 @@ class DailyPlanPersisterTest {
 		when(dailyPlanRepository.saveAndFlush(any(DailyPlan.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		persister.persistPlan(1L, planDate, null, aiItems, List.of(task), schedule, emptyCapture());
+		persister.persistPlan(1L, planDate, null, rankedItems, List.of(task), schedule, emptyCapture());
 
 		ArgumentCaptor<DailyPlan> captor = ArgumentCaptor.forClass(DailyPlan.class);
 		verify(dailyPlanRepository).saveAndFlush(captor.capture());
@@ -141,7 +140,7 @@ class DailyPlanPersisterTest {
 		User owner = new User();
 		Task task = createTask(1L, "Continue work", 60, TaskStatus.IN_PROGRESS);
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 		DailyPlanSchedule schedule = sampleSchedule();
 
 		when(ownerSchedulingLock.lockCurrentOwner()).thenReturn(owner);
@@ -159,7 +158,7 @@ class DailyPlanPersisterTest {
 						1L,
 						planDate,
 						null,
-						aiItems,
+						rankedItems,
 						List.of(task),
 						schedule,
 						captureMustContinue(task));
@@ -215,7 +214,7 @@ class DailyPlanPersisterTest {
 										1L,
 										planDate,
 										null,
-										List.of(new AiPlanItem(1L, 1)),
+										List.of(new RankedPlanItem(1L, 1)),
 										List.of(createTask(1L, "Captured", 60, TaskStatus.IN_PROGRESS)),
 										sampleSchedule(),
 										emptyCapture()))
@@ -243,7 +242,7 @@ class DailyPlanPersisterTest {
 										1L,
 										planDate,
 										9L,
-										List.of(new AiPlanItem(1L, 1)),
+										List.of(new RankedPlanItem(1L, 1)),
 										List.of(createTask(1L, "Captured", 60, TaskStatus.IN_PROGRESS)),
 										sampleSchedule(),
 										emptyCapture()))
@@ -261,7 +260,7 @@ class DailyPlanPersisterTest {
 		Task task = createTask(1L, "Continue work", 60, TaskStatus.IN_PROGRESS);
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
 		DailyPlan existing = existingPlan(5L, planDate);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 		DailyPlanSchedule schedule = sampleSchedule();
 
 		when(ownerSchedulingLock.lockCurrentOwner()).thenReturn(owner);
@@ -274,7 +273,7 @@ class DailyPlanPersisterTest {
 		when(dailyPlanRepository.saveAndFlush(any(DailyPlan.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		persister.persistPlan(1L, planDate, 5L, aiItems, List.of(task), schedule, emptyCapture());
+		persister.persistPlan(1L, planDate, 5L, rankedItems, List.of(task), schedule, emptyCapture());
 
 		verify(dailyPlanRepository).delete(existing);
 		verify(dailyPlanRepository).save(any(DailyPlan.class));
@@ -286,7 +285,7 @@ class DailyPlanPersisterTest {
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
 		DailyPlan existing = existingPlan(5L, planDate);
 		Task task = createTask(1L, "Continue work", 60, TaskStatus.IN_PROGRESS);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 
 		when(ownerSchedulingLock.lockCurrentOwner()).thenReturn(new User());
 		when(dailyPlanRepository.findFirstByOwner_IdAndPlanDateOrderByCreatedAtDescIdDesc(
@@ -298,7 +297,7 @@ class DailyPlanPersisterTest {
 		when(dailyPlanRepository.saveAndFlush(any(DailyPlan.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		persister.persistPlan(1L, planDate, 5L, aiItems, List.of(task), sampleSchedule(), emptyCapture());
+		persister.persistPlan(1L, planDate, 5L, rankedItems, List.of(task), sampleSchedule(), emptyCapture());
 
 		InOrder inOrder = inOrder(dailyPlanRepository);
 		inOrder.verify(dailyPlanRepository).delete(existing);
@@ -309,7 +308,7 @@ class DailyPlanPersisterTest {
 	@Test
 	void persistPlan_whenSelectedTaskDisappeared_throwsCodedConflictException() {
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 
 		when(ownerSchedulingLock.lockCurrentOwner()).thenReturn(new User());
 		when(dailyPlanRepository.findFirstByOwner_IdAndPlanDateOrderByCreatedAtDescIdDesc(
@@ -322,7 +321,7 @@ class DailyPlanPersisterTest {
 										1L,
 										planDate,
 										null,
-										aiItems,
+										rankedItems,
 										List.of(createTask(1L, "Captured", 60, TaskStatus.IN_PROGRESS)),
 										sampleSchedule(),
 										emptyCapture()))
@@ -467,7 +466,7 @@ class DailyPlanPersisterTest {
 	void persistPlan_usesCapturedTaskSnapshotEvenWhenReloadedTaskChanged() {
 		User owner = new User();
 		LocalDate planDate = LocalDate.of(2026, 8, 28);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 		DailyPlanSchedule schedule = sampleSchedule();
 
 		Task captured =
@@ -489,7 +488,7 @@ class DailyPlanPersisterTest {
 				1L,
 				planDate,
 				null,
-				aiItems,
+				rankedItems,
 				List.of(captured),
 				schedule,
 				captureWithGroup(captured, RankingGroup.DUE_OR_OVERDUE));
@@ -510,7 +509,7 @@ class DailyPlanPersisterTest {
 	void persistPlan_storesTheCapturedRemainingEffortEvenWhenReloadedTaskChanged() {
 		User owner = new User();
 		LocalDate planDate = LocalDate.of(2026, 9, 1);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 
 		Task captured = createTask(1L, "Captured", 90, TaskStatus.OPEN);
 		captured.setRemainingEffortMinutes(40);
@@ -527,7 +526,7 @@ class DailyPlanPersisterTest {
 		when(dailyPlanRepository.saveAndFlush(any(DailyPlan.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		persister.persistPlan(1L, planDate, null, aiItems, List.of(captured), sampleSchedule(), emptyCapture());
+		persister.persistPlan(1L, planDate, null, rankedItems, List.of(captured), sampleSchedule(), emptyCapture());
 
 		ArgumentCaptor<DailyPlan> captor = ArgumentCaptor.forClass(DailyPlan.class);
 		verify(dailyPlanRepository).save(captor.capture());
@@ -541,7 +540,7 @@ class DailyPlanPersisterTest {
 	void persistPlan_writesTheCapturedSchedulingPolicyAndFixedBreaks() {
 		User owner = new User();
 		LocalDate planDate = LocalDate.of(2026, 9, 2);
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(1L, 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(1L, 1));
 		Task captured = createTask(1L, "Captured", 60, TaskStatus.OPEN);
 
 		DailyPlanSchedule schedule =
@@ -582,7 +581,7 @@ class DailyPlanPersisterTest {
 		when(dailyPlanRepository.saveAndFlush(any(DailyPlan.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
 
-		persister.persistPlan(1L, planDate, null, aiItems, List.of(captured), schedule, emptyCapture());
+		persister.persistPlan(1L, planDate, null, rankedItems, List.of(captured), schedule, emptyCapture());
 
 		ArgumentCaptor<DailyPlan> captor = ArgumentCaptor.forClass(DailyPlan.class);
 		verify(dailyPlanRepository).save(captor.capture());

@@ -1,7 +1,7 @@
 package com.focusflow.horizon;
 
+import com.focusflow.dependency.CandidateOrdering;
 import com.focusflow.dependency.DependencyLink;
-import com.focusflow.dependency.DependencyOrderRepair;
 import com.focusflow.dependency.InheritedAssignment;
 import com.focusflow.dependency.InheritedRanking;
 import com.focusflow.dependency.RankingCandidate;
@@ -492,45 +492,17 @@ public final class HorizonForecaster {
 		List<InheritedAssignment> assignments =
 				InheritedRanking.assign(
 						candidates, input.links(), dayDate, mustContinue);
-		Map<Long, InheritedAssignment> byId = new HashMap<>();
-		Map<Long, RankingGroup> groups = new HashMap<>();
-		for (InheritedAssignment assignment : assignments) {
-			byId.put(assignment.taskId(), assignment);
-			groups.put(assignment.taskId(), assignment.group());
-		}
-
 		Map<Long, HorizonTask> taskById =
 				input.plannableTasks().stream()
 						.collect(Collectors.toMap(HorizonTask::taskId, t -> t));
 
-		List<Long> sorted =
-				candidates.stream()
-						.map(RankingCandidate::taskId)
-						.sorted(
-								Comparator.comparing(
-												(Long id) -> groups.get(id),
-												Comparator.comparingInt(RankingGroup::ordinal))
-										.thenComparing(
-												(Long id) ->
-														byId.get(id).inheritedDueDate(),
-												Comparator.nullsLast(Comparator.naturalOrder()))
-										.thenComparing(
-												(Long id) ->
-														priorityOrder(taskById.get(id).priority()))
-										.thenComparingLong(id -> id))
-						.toList();
-
-		List<Long> repaired =
-				DependencyOrderRepair.repair(sorted, input.links(), groups);
-		return new ForecastOrder(repaired, groups);
-	}
-
-	private static int priorityOrder(TaskPriority priority) {
-		return switch (priority) {
-			case HIGH -> 0;
-			case MEDIUM -> 1;
-			case LOW -> 2;
-		};
+		CandidateOrdering.Result ordered =
+				CandidateOrdering.order(
+						candidates,
+						assignments,
+						input.links(),
+						id -> taskById.get(id).priority());
+		return new ForecastOrder(ordered.orderedTaskIds(), ordered.groups());
 	}
 
 	private static void applyForecastDay(

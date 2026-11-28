@@ -1,6 +1,5 @@
 package com.focusflow.plan;
 
-import com.focusflow.ai.AiPlanItem;
 import com.focusflow.common.error.ConflictException;
 import com.focusflow.dependency.DependencyLink;
 import com.focusflow.dependency.InheritedAssignment;
@@ -55,7 +54,7 @@ public class DailyPlanPersister {
 			Long ownerId,
 			LocalDate planDate,
 			Long replacePlanId,
-			List<AiPlanItem> aiItems,
+			List<RankedPlanItem> rankedItems,
 			List<Task> capturedTasks,
 			DailyPlanSchedule schedule,
 			PlanDependencyCapture capture) {
@@ -70,7 +69,7 @@ public class DailyPlanPersister {
 					dailyPlanRepository.flush();
 				});
 
-		List<Long> selectedTaskIds = aiItems.stream().map(AiPlanItem::taskId).toList();
+		List<Long> selectedTaskIds = rankedItems.stream().map(RankedPlanItem::taskId).toList();
 		List<Task> reloadedTasks = taskQueryService.findOwnedTasksByIds(ownerId, selectedTaskIds);
 		Map<Long, Task> taskById =
 				reloadedTasks.stream()
@@ -79,8 +78,8 @@ public class DailyPlanPersister {
 										task -> task.getId() != null ? task.getId() : 0L,
 										Function.identity(),
 										(first, second) -> first));
-		for (AiPlanItem aiItem : aiItems) {
-			if (!taskById.containsKey(aiItem.taskId())) {
+		for (RankedPlanItem rankedItem : rankedItems) {
+			if (!taskById.containsKey(rankedItem.taskId())) {
 				throw new ConflictException(
 						"TASK_MISSING_DURING_GENERATION",
 						"a selected task is no longer available");
@@ -95,7 +94,7 @@ public class DailyPlanPersister {
 										Function.identity(),
 										(first, second) -> first));
 		DailyPlan plan =
-				buildPlan(owner, planDate, aiItems, capturedById, taskById, schedule, capture);
+				buildPlan(owner, planDate, rankedItems, capturedById, taskById, schedule, capture);
 		dailyPlanRepository.save(plan);
 		dailyPlanRepository.flush();
 
@@ -126,7 +125,7 @@ public class DailyPlanPersister {
 	private DailyPlan buildPlan(
 			User owner,
 			LocalDate planDate,
-			List<AiPlanItem> aiItems,
+			List<RankedPlanItem> rankedItems,
 			Map<Long, Task> capturedById,
 			Map<Long, Task> taskById,
 			DailyPlanSchedule schedule,
@@ -172,12 +171,12 @@ public class DailyPlanPersister {
 
 		Map<Long, RankingGroup> groupByTaskId = groupByTaskId(capture);
 		Set<Long> candidateIds = new HashSet<>(capturedById.keySet());
-		for (AiPlanItem aiItem : aiItems) {
-			Task captured = capturedById.get(aiItem.taskId());
-			Task reference = taskById.get(aiItem.taskId());
+		for (RankedPlanItem rankedItem : rankedItems) {
+			Task captured = capturedById.get(rankedItem.taskId());
+			Task reference = taskById.get(rankedItem.taskId());
 			long sourceTaskId = captured.getId() != null ? captured.getId() : 0L;
 			DailyPlanTask planTask = new DailyPlanTask();
-			planTask.setRank(aiItem.position());
+			planTask.setRank(rankedItem.position());
 			planTask.setSourceTaskId(sourceTaskId);
 			planTask.setTaskReference(reference);
 			planTask.setTaskTitle(captured.getTitle());
@@ -208,7 +207,7 @@ public class DailyPlanPersister {
 			Long expectedRevisionId,
 			List<TaskEffortVersion> effortVersions,
 			LocalTime effectiveCutoff,
-			List<AiPlanItem> aiItems,
+			List<RankedPlanItem> rankedItems,
 			List<Task> capturedTasks,
 			DailyPlanSchedule schedule,
 			PlanDependencyCapture capture) {
@@ -225,7 +224,7 @@ public class DailyPlanPersister {
 		Set<Long> candidateIds = candidateIdsFrom(capturedTasks);
 		validateCapturedLinksUnchanged(ownerId, capture.links(), candidateIds);
 
-		List<Long> selectedTaskIds = aiItems.stream().map(AiPlanItem::taskId).toList();
+		List<Long> selectedTaskIds = rankedItems.stream().map(RankedPlanItem::taskId).toList();
 		List<Task> reloadedTasks = taskQueryService.findOwnedTasksByIds(ownerId, selectedTaskIds);
 		Map<Long, Task> taskById =
 				reloadedTasks.stream()
@@ -234,8 +233,8 @@ public class DailyPlanPersister {
 										task -> task.getId() != null ? task.getId() : 0L,
 										Function.identity(),
 										(first, second) -> first));
-		for (AiPlanItem aiItem : aiItems) {
-			if (!taskById.containsKey(aiItem.taskId())) {
+		for (RankedPlanItem rankedItem : rankedItems) {
+			if (!taskById.containsKey(rankedItem.taskId())) {
 				throw new ConflictException("PLAN_CHANGED", "candidate set has changed");
 			}
 		}
@@ -249,7 +248,7 @@ public class DailyPlanPersister {
 				buildAppendedRevision(
 						plan,
 						effectiveCutoff,
-						aiItems,
+						rankedItems,
 						capturedById,
 						taskById,
 						schedule,
@@ -290,7 +289,7 @@ public class DailyPlanPersister {
 	private DailyPlanRevision buildAppendedRevision(
 			DailyPlan plan,
 			LocalTime effectiveCutoff,
-			List<AiPlanItem> aiItems,
+			List<RankedPlanItem> rankedItems,
 			Map<Long, Task> capturedById,
 			Map<Long, Task> taskById,
 			DailyPlanSchedule schedule,
@@ -317,12 +316,12 @@ public class DailyPlanPersister {
 
 		Map<Long, RankingGroup> groupByTaskId = groupByTaskId(capture);
 		Set<Long> candidateIds = new HashSet<>(capturedById.keySet());
-		for (AiPlanItem aiItem : aiItems) {
-			Task reference = taskById.get(aiItem.taskId());
-			Task captured = capturedById.getOrDefault(aiItem.taskId(), reference);
+		for (RankedPlanItem rankedItem : rankedItems) {
+			Task reference = taskById.get(rankedItem.taskId());
+			Task captured = capturedById.getOrDefault(rankedItem.taskId(), reference);
 			long sourceTaskId = reference.getId() != null ? reference.getId() : 0L;
 			DailyPlanTask planTask = new DailyPlanTask();
-			planTask.setRank(aiItem.position());
+			planTask.setRank(rankedItem.position());
 			planTask.setSourceTaskId(sourceTaskId);
 			planTask.setTaskReference(reference);
 			planTask.setTaskTitle(captured.getTitle());

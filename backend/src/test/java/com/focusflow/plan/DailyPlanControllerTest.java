@@ -14,12 +14,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.focusflow.ai.AiProviderException;
 import com.focusflow.common.error.BadRequestException;
 import com.focusflow.common.error.ConflictException;
 import com.focusflow.common.error.GlobalExceptionHandler;
 import com.focusflow.common.error.NotFoundException;
 import com.focusflow.common.web.PageResponse;
+import com.focusflow.dependency.BrokenDependencyOrderException;
 import com.focusflow.effort.WorkOutcome;
 import com.focusflow.plan.dto.BlockProgressRequest;
 import com.focusflow.plan.dto.BlockProgressResponse;
@@ -208,9 +208,11 @@ class DailyPlanControllerTest {
 
 	@Test
 	@WithMockUser
-	void generate_whenAiProviderFails_returns502WithStandardBody() throws Exception {
+	void generate_whenOrderingRepairFails_returns500WithStandardBody() throws Exception {
 		when(dailyPlanService.generate(any(GeneratePlanRequest.class)))
-				.thenThrow(new AiProviderException("provider down"));
+				.thenThrow(
+						new BrokenDependencyOrderException(
+								"no legal task to emit while repairing dependency order"));
 
 		mockMvc.perform(
 						post("/api/daily-plans/generate")
@@ -222,9 +224,11 @@ class DailyPlanControllerTest {
 										  "planDate": "2026-06-01"
 										}
 										"""))
-				.andExpect(status().isBadGateway())
-				.andExpect(jsonPath("$.status").value(502))
-				.andExpect(jsonPath("$.message").value("provider down"))
+				.andExpect(status().isInternalServerError())
+				.andExpect(jsonPath("$.status").value(500))
+				.andExpect(
+						jsonPath("$.message")
+								.value("no legal task to emit while repairing dependency order"))
 				.andExpect(jsonPath("$.path").value("/api/daily-plans/generate"));
 	}
 
