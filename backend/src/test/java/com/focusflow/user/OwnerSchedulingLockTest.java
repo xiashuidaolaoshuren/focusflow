@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import com.focusflow.common.error.NotFoundException;
 import com.focusflow.security.CurrentUser;
 import com.focusflow.security.UserContext;
-import com.focusflow.testsupport.DailyPlanAiTestConfiguration;
 import com.focusflow.testsupport.PostgresTestcontainerConfig;
 import com.focusflow.testsupport.UserTestBuilder;
 import java.util.Optional;
@@ -80,7 +79,7 @@ class OwnerSchedulingLockTest {
 	@Nested
 	@SpringBootTest
 	@ActiveProfiles("test")
-	@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+	@Import(PostgresTestcontainerConfig.class)
 	class TransactionIntegration {
 
 		private static final String LOCK_OWNER_USERNAME = "sched-lock-owner";

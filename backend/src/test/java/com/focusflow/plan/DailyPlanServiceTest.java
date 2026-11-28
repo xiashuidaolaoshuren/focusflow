@@ -12,7 +12,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.focusflow.ai.DailyPlanAiClient;
 import com.focusflow.commitment.CommitmentQueryService;
 import com.focusflow.common.error.BadRequestException;
 import com.focusflow.common.error.ConflictException;
@@ -72,9 +71,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @ExtendWith(MockitoExtension.class)
 class DailyPlanServiceTest {
-
-	@Mock
-	private DailyPlanAiClient aiClient;
 
 	@Mock
 	private TaskQueryService taskQueryService;
@@ -344,7 +340,6 @@ class DailyPlanServiceTest {
 						eq(List.of(earlierDue, firstInInput, due, optional)),
 						any(),
 						any());
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -532,7 +527,6 @@ class DailyPlanServiceTest {
 				.isInstanceOf(BadRequestException.class)
 				.hasMessage("no plannable tasks available for planning");
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -553,7 +547,6 @@ class DailyPlanServiceTest {
 								assertThat(((BadRequestException) ex).getCode())
 										.isEqualTo("PLAN_CANDIDATE_LIMIT"));
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -577,7 +570,6 @@ class DailyPlanServiceTest {
 										.isEqualTo("PLAN_HAS_PROGRESS"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -599,7 +591,6 @@ class DailyPlanServiceTest {
 						ex ->
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_EXISTS"));
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -654,7 +645,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -677,7 +667,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -700,7 +689,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_EXISTS"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -1120,7 +1108,6 @@ class DailyPlanServiceTest {
 						ex ->
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
-		verify(aiClient, never()).generate(any());
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}
@@ -1153,7 +1140,6 @@ class DailyPlanServiceTest {
 
 		dailyPlanService.replan(7L, request);
 
-		verify(aiClient, never()).generate(any());
 		verify(persister)
 				.appendRevision(
 						eq(7L),
@@ -1215,7 +1201,6 @@ class DailyPlanServiceTest {
 		assertThat(preferencesCaptor.getValue().cadenceEnabled()).isTrue();
 		assertThat(preferencesCaptor.getValue().fixedBreaks()).hasSize(1);
 		verify(schedulingPreferencesQueryService, never()).effectiveFor(anyLong());
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1239,7 +1224,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("REPLAN_WINDOW_ENDED"));
 
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1278,7 +1262,6 @@ class DailyPlanServiceTest {
 				.isInstanceOf(BadRequestException.class)
 				.hasMessage("times must be minute-aligned");
 
-		verify(aiClient, never()).generate(any());
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}
@@ -1311,7 +1294,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("ELAPSED_WORK_UNRESOLVED"));
 
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1338,7 +1320,6 @@ class DailyPlanServiceTest {
 										.isEqualTo("REPLAN_LEGACY_SNAPSHOT"));
 
 		verify(schedulingPreferencesQueryService, never()).effectiveFor(anyLong());
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1362,7 +1343,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("REPLAN_NOT_TODAY"));
 
-		verify(aiClient, never()).generate(any());
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}

@@ -17,31 +17,23 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-public class OpenAiDailyPlanClient implements DailyPlanAiClient {
+public class OpenAiCompletionClient implements CompletionClient {
 
 	private static final String CHAT_COMPLETIONS_PATH = "/chat/completions";
-	static final String STRUCTURED_OUTPUT_SUFFIX =
-			"""
-
-			Return JSON only with this exact shape: {"taskIds":[<id>, ...]}
-			List every listed task id exactly once, in ranking order.""";
 
 	private final RestClient restClient;
-	private final DailyPlanPromptBuilder promptBuilder;
 	private final OpenAiProperties properties;
 	private final ObjectMapper objectMapper;
 	private final Sleeper sleeper;
 	private final MeterRegistry meterRegistry;
 
-	public OpenAiDailyPlanClient(
+	public OpenAiCompletionClient(
 			RestClient openAiRestClient,
-			DailyPlanPromptBuilder promptBuilder,
 			OpenAiProperties properties,
 			ObjectMapper objectMapper,
 			Sleeper sleeper,
 			MeterRegistry meterRegistry) {
 		this.restClient = openAiRestClient;
-		this.promptBuilder = promptBuilder;
 		this.properties = properties;
 		this.objectMapper = objectMapper;
 		this.sleeper = sleeper;
@@ -49,9 +41,8 @@ public class OpenAiDailyPlanClient implements DailyPlanAiClient {
 	}
 
 	@Override
-	public AiDailyPlanResponse generate(AiDailyPlanRequest request) {
+	public String complete(String feature, String prompt) {
 		Timer.Sample sample = Timer.start(meterRegistry);
-		String prompt = promptBuilder.build(request) + STRUCTURED_OUTPUT_SUFFIX;
 		Map<String, Object> requestBody =
 				Map.of(
 						"model",
@@ -72,48 +63,51 @@ public class OpenAiDailyPlanClient implements DailyPlanAiClient {
 									.body(requestBody)
 									.retrieve()
 									.body(String.class);
-					AiDailyPlanResponse response = parseProviderResponse(responseBody);
-					recordGenerateOutcome(sample, "success");
-					return response;
+					String content = parseAssistantContent(responseBody);
+					recordRequestOutcome(sample, feature, "success");
+					return content;
 				} catch (RestClientException ex) {
 					lastException = ex;
 					if (!isRetryable(ex) || attempt >= properties.maxAttempts()) {
-						recordGenerateOutcome(sample, "failure");
-						recordFailureCounter(ex, isRetryable(ex) && attempt >= properties.maxAttempts());
+						recordRequestOutcome(sample, feature, "failure");
+						recordFailureCounter(feature, ex, isRetryable(ex) && attempt >= properties.maxAttempts());
 						throw new AiProviderException("AI provider request failed", ex);
 					}
-					recordRetryCounter(ex);
+					recordRetryCounter(feature, ex);
 					sleepBeforeRetry(ex);
 				}
 			}
 
-			recordGenerateOutcome(sample, "failure");
-			recordFailureCounter(lastException, true);
+			recordRequestOutcome(sample, feature, "failure");
+			recordFailureCounter(feature, lastException, true);
 			throw new AiProviderException("AI provider request failed", lastException);
 		} catch (AiProviderException ex) {
 			if (!(ex.getCause() instanceof RestClientException)) {
-				recordGenerateOutcome(sample, "failure");
+				recordRequestOutcome(sample, feature, "failure");
 			}
 			throw ex;
 		}
 	}
 
-	private void recordGenerateOutcome(Timer.Sample sample, String outcome) {
+	private void recordRequestOutcome(Timer.Sample sample, String feature, String outcome) {
 		sample.stop(
-				Timer.builder("focusflow.ai.generate")
+				Timer.builder("focusflow.ai.requests")
+						.tag("feature", feature)
 						.tag("outcome", outcome)
 						.register(meterRegistry));
 	}
 
-	private void recordRetryCounter(RestClientException ex) {
+	private void recordRetryCounter(String feature, RestClientException ex) {
 		Counter.builder("focusflow.ai.retries")
+				.tag("feature", feature)
 				.tag("reason", retryReason(ex))
 				.register(meterRegistry)
 				.increment();
 	}
 
-	private void recordFailureCounter(RestClientException ex, boolean exhausted) {
+	private void recordFailureCounter(String feature, RestClientException ex, boolean exhausted) {
 		Counter.builder("focusflow.ai.failures")
+				.tag("feature", feature)
 				.tag("outcome", exhausted ? "exhausted" : "non_retryable")
 				.register(meterRegistry)
 				.increment();
@@ -164,7 +158,7 @@ public class OpenAiDailyPlanClient implements DailyPlanAiClient {
 			int status = serverError.getStatusCode().value();
 			return status == 502 || status == 503 || status == 504;
 		}
-		if (ex instanceof org.springframework.web.client.ResourceAccessException resourceAccessException) {
+		if (ex instanceof ResourceAccessException resourceAccessException) {
 			Throwable cause = resourceAccessException.getCause();
 			if (cause instanceof SocketTimeoutException) {
 				return false;
@@ -174,34 +168,17 @@ public class OpenAiDailyPlanClient implements DailyPlanAiClient {
 		return false;
 	}
 
-	private AiDailyPlanResponse parseProviderResponse(String responseBody) {
+	private String parseAssistantContent(String responseBody) {
 		try {
 			ChatCompletionResponse completionResponse =
 					objectMapper.readValue(responseBody, ChatCompletionResponse.class);
 			if (completionResponse.choices() == null || completionResponse.choices().isEmpty()) {
 				throw new AiProviderException("AI provider returned no choices");
 			}
-
-			String content = completionResponse.choices().getFirst().message().content();
-			StructuredPlanResponse structuredPlanResponse =
-					objectMapper.readValue(content, StructuredPlanResponse.class);
-			if (structuredPlanResponse.taskIds() == null) {
-				throw new AiProviderException("AI provider response missing taskIds");
-			}
-
-			List<Long> taskIds =
-					structuredPlanResponse.taskIds().stream().map(this::requirePositiveTaskId).toList();
-			return new AiDailyPlanResponse(taskIds);
+			return completionResponse.choices().getFirst().message().content();
 		} catch (JsonProcessingException ex) {
 			throw new AiProviderException("AI provider returned invalid JSON", ex);
 		}
-	}
-
-	private Long requirePositiveTaskId(Long taskId) {
-		if (taskId == null || taskId <= 0) {
-			throw new AiProviderException("AI provider response has invalid taskId");
-		}
-		return taskId;
 	}
 
 	private record ChatCompletionResponse(List<ChatCompletionChoice> choices) {}
@@ -209,6 +186,4 @@ public class OpenAiDailyPlanClient implements DailyPlanAiClient {
 	private record ChatCompletionChoice(ChatCompletionMessage message) {}
 
 	private record ChatCompletionMessage(String content) {}
-
-	private record StructuredPlanResponse(List<Long> taskIds) {}
 }

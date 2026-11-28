@@ -15,7 +15,6 @@ import com.focusflow.common.error.NotFoundException;
 import com.focusflow.dependency.DependencyLink;
 import com.focusflow.task.dto.TaskLinkResponse;
 import com.focusflow.task.dto.TaskResponse;
-import com.focusflow.testsupport.DailyPlanAiTestConfiguration;
 import com.focusflow.testsupport.PostgresTestcontainerConfig;
 import com.focusflow.testsupport.TaskTestBuilder;
 import com.focusflow.testsupport.UserTestBuilder;
@@ -286,7 +285,7 @@ class TaskDependencyServiceTest {
 	@Nested
 	@SpringBootTest
 	@ActiveProfiles("test")
-	@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+	@Import(PostgresTestcontainerConfig.class)
 	class ConcurrentCycleIntegration {
 
 		private static final String RACE_OWNER_USERNAME = "dep-race-owner";
