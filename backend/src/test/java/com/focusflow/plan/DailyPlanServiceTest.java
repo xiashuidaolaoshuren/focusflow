@@ -517,6 +517,55 @@ class DailyPlanServiceTest {
 						.collect(Collectors.toMap(InheritedAssignment::taskId, InheritedAssignment::group));
 		assertThat(groups).containsEntry(2L, RankingGroup.DUE_OR_OVERDUE);
 	}
+
+	@Test
+	void replan_persistsComparatorOrder() {
+		when(currentUser.getCurrentUser())
+				.thenReturn(new UserContext(42L, "user@example.com", "user"));
+
+		LocalDate planDate = LocalDate.of(2026, 6, 1);
+		DailyPlan plan = planWithCompleteSnapshot(7L, planDate);
+		when(dailyPlanRepository.findByOwner_IdAndId(42L, 7L)).thenReturn(Optional.of(plan));
+
+		Task firstInInput = task(10L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 5));
+		Task earlierDue = task(20L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 2));
+		Task due = task(30L, TaskStatus.OPEN, planDate);
+		Task optional = task(40L, TaskStatus.OPEN, LocalDate.of(2026, 8, 1));
+		when(taskQueryService.findPlannableTasksByOwnerId(42L))
+				.thenReturn(List.of(firstInInput, earlierDue, due, optional));
+		when(commitmentQueryService.windowsFor(42L, planDate)).thenReturn(List.of());
+		stubSchedulerCompose();
+		when(persister.appendRevision(any(), any(), any(), any(), any(), any(), any(), any()))
+				.thenReturn(
+						DailyPlanResponseTestSupport.minimal(
+								7L, planDate, Instant.parse("2026-06-01T09:00:00Z"), null));
+
+		List<TaskEffortVersion> effortVersions =
+				List.of(
+						new TaskEffortVersion(10L, 0),
+						new TaskEffortVersion(20L, 0),
+						new TaskEffortVersion(30L, 0),
+						new TaskEffortVersion(40L, 0));
+		ReplanRequest request = new ReplanRequest(planDate, LocalTime.of(14, 0), 100L, effortVersions);
+
+		dailyPlanService.replan(7L, request);
+
+		verify(persister)
+				.appendRevision(
+						eq(7L),
+						eq(100L),
+						eq(effortVersions),
+						eq(LocalTime.of(14, 0)),
+						eq(
+								List.of(
+										new RankedPlanItem(20L, 1),
+										new RankedPlanItem(10L, 2),
+										new RankedPlanItem(30L, 3),
+										new RankedPlanItem(40L, 4))),
+						eq(List.of(earlierDue, firstInInput, due, optional)),
+						any(),
+						any());
+	}
 	@Test
 	void generate_whenNoPlannableTasks_rejectsBeforeProviderCall() {
 		when(currentUser.getCurrentUser())
