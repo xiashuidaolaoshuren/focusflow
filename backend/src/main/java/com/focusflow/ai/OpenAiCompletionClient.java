@@ -169,13 +169,22 @@ public class OpenAiCompletionClient implements CompletionClient {
 	}
 
 	private String parseAssistantContent(String responseBody) {
+		if (responseBody == null) {
+			throw new AiProviderException("AI provider returned no message body");
+		}
 		try {
 			ChatCompletionResponse completionResponse =
 					objectMapper.readValue(responseBody, ChatCompletionResponse.class);
 			if (completionResponse.choices() == null || completionResponse.choices().isEmpty()) {
 				throw new AiProviderException("AI provider returned no choices");
 			}
-			return completionResponse.choices().getFirst().message().content();
+			ChatCompletionChoice firstChoice = completionResponse.choices().getFirst();
+			ChatCompletionMessage message = firstChoice == null ? null : firstChoice.message();
+			String content = message == null ? null : message.content();
+			if (content == null) {
+				throw new AiProviderException("AI provider returned no message content");
+			}
+			return content;
 		} catch (JsonProcessingException ex) {
 			throw new AiProviderException("AI provider returned invalid JSON", ex);
 		}

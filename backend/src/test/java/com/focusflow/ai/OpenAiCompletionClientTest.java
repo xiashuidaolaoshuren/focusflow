@@ -125,6 +125,73 @@ class OpenAiCompletionClientTest {
 	}
 
 	@Test
+	void complete_whenProviderReturnsEmptyBody_throwsAiProviderException() {
+		mockServer
+				.expect(requestTo(BASE_URL + "/chat/completions"))
+				.andExpect(method(HttpMethod.POST))
+				.andRespond(withSuccess());
+
+		assertThatThrownBy(() -> client.complete("estimate", "prompt"))
+				.isInstanceOf(AiProviderException.class)
+				.hasMessage("AI provider returned no message body");
+
+		Timer timer =
+				meterRegistry
+						.find("focusflow.ai.requests")
+						.tag("feature", "estimate")
+						.tag("outcome", "failure")
+						.timer();
+		assertThat(timer).isNotNull();
+		assertThat(timer.count()).isEqualTo(1);
+
+		mockServer.verify();
+	}
+
+	@Test
+	void complete_whenChoiceHasNoUsableMessage_throwsAiProviderException() {
+		expectMalformedEnvelope(
+				"""
+				{"choices":[{}]}
+				""");
+		expectMalformedEnvelope(
+				"""
+				{"choices":[null]}
+				""");
+		expectMalformedEnvelope(
+				"""
+				{"choices":[{"message":{}}]}
+				""");
+
+		assertMalformedEnvelopeRejected();
+		assertMalformedEnvelopeRejected();
+		assertMalformedEnvelopeRejected();
+
+		Timer timer =
+				meterRegistry
+						.find("focusflow.ai.requests")
+						.tag("feature", "estimate")
+						.tag("outcome", "failure")
+						.timer();
+		assertThat(timer).isNotNull();
+		assertThat(timer.count()).isEqualTo(3);
+
+		mockServer.verify();
+	}
+
+	private void expectMalformedEnvelope(String responseJson) {
+		mockServer
+				.expect(requestTo(BASE_URL + "/chat/completions"))
+				.andExpect(method(HttpMethod.POST))
+				.andRespond(withSuccess(responseJson, MediaType.APPLICATION_JSON));
+	}
+
+	private void assertMalformedEnvelopeRejected() {
+		assertThatThrownBy(() -> client.complete("estimate", "prompt"))
+				.isInstanceOf(AiProviderException.class)
+				.hasMessage("AI provider returned no message content");
+	}
+
+	@Test
 	void complete_recordsSuccessTimerWithFeatureTag() {
 		expectChatCompletionResponse("ok");
 
