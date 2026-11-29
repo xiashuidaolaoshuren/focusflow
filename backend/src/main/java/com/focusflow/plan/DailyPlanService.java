@@ -32,7 +32,6 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -197,15 +196,11 @@ public class DailyPlanService {
 						capture.links(),
 						id -> taskById.get(id).getPriority());
 		return new PlanPipelineResult(
-				orderTasksByAiRanking(plannableTasks, ordered.orderedTaskIds()),
+				tasksInRankedOrder(taskById, ordered.orderedTaskIds()),
 				toPositionedPlanItems(ordered.orderedTaskIds()));
 	}
 
-	private List<Task> orderTasksByAiRanking(List<Task> activeTasks, List<Long> orderedTaskIds) {
-		Map<Long, Task> taskById = new LinkedHashMap<>();
-		for (Task task : activeTasks) {
-			taskById.put(task.getId() != null ? task.getId() : 0L, task);
-		}
+	private List<Task> tasksInRankedOrder(Map<Long, Task> taskById, List<Long> orderedTaskIds) {
 		List<Task> rankedTasks = new ArrayList<>(orderedTaskIds.size());
 		for (Long taskId : orderedTaskIds) {
 			rankedTasks.add(taskById.get(taskId));
