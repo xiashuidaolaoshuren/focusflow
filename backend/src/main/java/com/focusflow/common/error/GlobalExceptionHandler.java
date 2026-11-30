@@ -18,6 +18,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -82,6 +83,19 @@ public class GlobalExceptionHandler {
 						HttpStatus.NOT_FOUND.value(),
 						HttpStatus.NOT_FOUND.getReasonPhrase(),
 						ex.getMessage(),
+						request.getRequestURI(),
+						currentRequestId());
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity<ApiErrorResponse> handleNoResourceFound(
+			NoResourceFoundException ex, HttpServletRequest request) {
+		ApiErrorResponse body =
+				ApiErrorResponse.withoutDetails(
+						HttpStatus.NOT_FOUND.value(),
+						HttpStatus.NOT_FOUND.getReasonPhrase(),
+						"Resource not found",
 						request.getRequestURI(),
 						currentRequestId());
 		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
