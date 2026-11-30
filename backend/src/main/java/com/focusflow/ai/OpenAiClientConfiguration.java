@@ -27,15 +27,14 @@ public class OpenAiClientConfiguration {
 	}
 
 	@Bean
-	@ConditionalOnMissingBean(DailyPlanAiClient.class)
-	OpenAiDailyPlanClient openAiDailyPlanClient(
+	@ConditionalOnMissingBean(CompletionClient.class)
+	OpenAiCompletionClient openAiCompletionClient(
 			RestClient openAiRestClient,
-			DailyPlanPromptBuilder promptBuilder,
 			OpenAiProperties properties,
 			com.fasterxml.jackson.databind.ObjectMapper objectMapper,
 			Sleeper sleeper,
 			MeterRegistry meterRegistry) {
-		return new OpenAiDailyPlanClient(
-				openAiRestClient, promptBuilder, properties, objectMapper, sleeper, meterRegistry);
+		return new OpenAiCompletionClient(
+				openAiRestClient, properties, objectMapper, sleeper, meterRegistry);
 	}
 }

@@ -3,7 +3,6 @@ package com.focusflow.openapi;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.focusflow.testsupport.DailyPlanAiTestConfiguration;
 import com.focusflow.testsupport.PostgresTestcontainerConfig;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -17,7 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+@Import(PostgresTestcontainerConfig.class)
 class SpringdocExposureTest {
 
 	@Autowired
@@ -37,7 +36,7 @@ class SpringdocExposureTest {
 	@SpringBootTest
 	@AutoConfigureMockMvc
 	@ActiveProfiles({"test", "dev"})
-	@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+	@Import(PostgresTestcontainerConfig.class)
 	class DevProfile {
 
 		@Autowired

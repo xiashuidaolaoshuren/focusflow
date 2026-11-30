@@ -1,11 +1,5 @@
 package com.focusflow.plan;
 
-import com.focusflow.ai.AiDailyPlanRequest;
-import com.focusflow.ai.AiDailyPlanResponse;
-import com.focusflow.ai.AiPlanItem;
-import com.focusflow.ai.AiPlanTask;
-import com.focusflow.ai.AiProviderException;
-import com.focusflow.ai.DailyPlanAiClient;
 import com.focusflow.commitment.CommitmentQueryService;
 import com.focusflow.common.error.BadRequestException;
 import com.focusflow.common.error.ConflictException;
@@ -25,13 +19,11 @@ import com.focusflow.schedule.ElapsedWork;
 import com.focusflow.schedule.ElapsedWorkRules;
 import com.focusflow.schedule.ReplanWindow;
 import com.focusflow.security.CurrentUser;
-import com.focusflow.dependency.BrokenDependencyOrderException;
+import com.focusflow.dependency.CandidateOrdering;
 import com.focusflow.dependency.DependencyLink;
-import com.focusflow.dependency.DependencyOrderRepair;
 import com.focusflow.dependency.InheritedAssignment;
 import com.focusflow.dependency.InheritedRanking;
 import com.focusflow.dependency.RankingCandidate;
-import com.focusflow.dependency.RankingGroup;
 import com.focusflow.task.Task;
 import com.focusflow.task.TaskQueryService;
 import com.focusflow.task.TaskService;
@@ -40,7 +32,6 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,40 +44,34 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DailyPlanService {
 
-	private final DailyPlanAiClient aiClient;
 	private final TaskQueryService taskQueryService;
 	private final TaskService taskService;
 	private final CurrentUser currentUser;
 	private final DailyPlanRepository dailyPlanRepository;
 	private final DailyPlanPersister persister;
 	private final DailyPlanResponseMapper responseMapper;
-	private final DailyPlanRankingValidator rankingValidator;
 	private final SchedulingPreferencesQueryService schedulingPreferencesQueryService;
 	private final CommitmentQueryService commitmentQueryService;
 	private final DailyPlanScheduler scheduler;
 	private final OwnerSchedulingLock ownerSchedulingLock;
 
 	public DailyPlanService(
-			DailyPlanAiClient aiClient,
 			TaskQueryService taskQueryService,
 			TaskService taskService,
 			CurrentUser currentUser,
 			DailyPlanRepository dailyPlanRepository,
 			DailyPlanPersister persister,
 			DailyPlanResponseMapper responseMapper,
-			DailyPlanRankingValidator rankingValidator,
 			DailyPlanScheduler scheduler,
 			OwnerSchedulingLock ownerSchedulingLock,
 			SchedulingPreferencesQueryService schedulingPreferencesQueryService,
 			CommitmentQueryService commitmentQueryService) {
-		this.aiClient = aiClient;
 		this.taskQueryService = taskQueryService;
 		this.taskService = taskService;
 		this.currentUser = currentUser;
 		this.dailyPlanRepository = dailyPlanRepository;
 		this.persister = persister;
 		this.responseMapper = responseMapper;
-		this.rankingValidator = rankingValidator;
 		this.scheduler = scheduler;
 		this.ownerSchedulingLock = ownerSchedulingLock;
 		this.schedulingPreferencesQueryService = schedulingPreferencesQueryService;
@@ -136,20 +121,16 @@ public class DailyPlanService {
 				CapturedSchedulingPreferences.fromPlan(plan, effectiveCutoff);
 		PlanDependencyCapture capture =
 				new PlanDependencyCapture(List.of(), List.of(), Map.of());
-		List<AiPlanItem> aiItems;
+		List<RankedPlanItem> rankedItems;
 		List<Task> rankedTasks;
 		if (plannableTasks.isEmpty()) {
-			aiItems = List.of();
+			rankedItems = List.of();
 			rankedTasks = List.of();
 		} else {
 			capture = captureDependencies(plannableTasks, ownerId, planDate);
-			List<AiPlanTask> aiTasks = toAiPlanTasks(plannableTasks, capture);
-			AiDailyPlanResponse aiResponse =
-					aiClient.generate(new AiDailyPlanRequest(aiTasks, planDate));
-			PlanPipelineResult pipeline =
-					applyAiRanking(plannableTasks, capture, aiResponse.taskIds());
+			PlanPipelineResult pipeline = rankByComparator(plannableTasks, capture);
 			rankedTasks = pipeline.rankedTasks();
-			aiItems = pipeline.aiItems();
+			rankedItems = pipeline.rankedItems();
 		}
 		DailyPlanSchedule schedule =
 				scheduler.compose(planDate, rankedTasks, preferences, commitments, capture);
@@ -158,7 +139,7 @@ public class DailyPlanService {
 				request.expectedRevisionId(),
 				request.effortVersions(),
 				effectiveCutoff,
-				aiItems,
+				rankedItems,
 				rankedTasks,
 				schedule,
 				capture);
@@ -182,10 +163,7 @@ public class DailyPlanService {
 				schedulingPreferencesQueryService.effectiveFor(ownerId);
 		List<CommitmentWindow> commitments = commitmentQueryService.windowsFor(ownerId, planDate);
 		PlanDependencyCapture capture = captureDependencies(activeTasks, ownerId, planDate);
-		List<AiPlanTask> aiTasks = toAiPlanTasks(activeTasks, capture);
-		AiDailyPlanResponse aiResponse = aiClient.generate(new AiDailyPlanRequest(aiTasks, planDate));
-		PlanPipelineResult pipeline =
-				applyAiRanking(activeTasks, capture, aiResponse.taskIds());
+		PlanPipelineResult pipeline = rankByComparator(activeTasks, capture);
 		DailyPlanSchedule schedule =
 				scheduler.compose(
 						planDate,
@@ -197,40 +175,32 @@ public class DailyPlanService {
 				ownerId,
 				planDate,
 				request.replacePlanId(),
-				pipeline.aiItems(),
+				pipeline.rankedItems(),
 				pipeline.rankedTasks(),
 				schedule,
 				capture);
 	}
 
-	private record PlanPipelineResult(List<Task> rankedTasks, List<AiPlanItem> aiItems) {}
+	private record PlanPipelineResult(List<Task> rankedTasks, List<RankedPlanItem> rankedItems) {}
 
-	private PlanPipelineResult applyAiRanking(
-			List<Task> plannableTasks,
-			PlanDependencyCapture capture,
-			List<Long> modelOrder) {
-		rankingValidator.validateOrder(capture.assignments(), modelOrder);
-		Map<Long, RankingGroup> groupsByTaskId = new HashMap<>();
-		for (InheritedAssignment assignment : capture.assignments()) {
-			groupsByTaskId.put(assignment.taskId(), assignment.group());
-		}
-		List<Long> repairedIds;
-		try {
-			repairedIds =
-					DependencyOrderRepair.repair(modelOrder, capture.links(), groupsByTaskId);
-		} catch (BrokenDependencyOrderException ex) {
-			throw new AiProviderException(ex.getMessage());
-		}
-		return new PlanPipelineResult(
-				orderTasksByAiRanking(plannableTasks, repairedIds),
-				toPositionedPlanItems(repairedIds));
-	}
-
-	private List<Task> orderTasksByAiRanking(List<Task> activeTasks, List<Long> orderedTaskIds) {
-		Map<Long, Task> taskById = new LinkedHashMap<>();
-		for (Task task : activeTasks) {
+	private PlanPipelineResult rankByComparator(
+			List<Task> plannableTasks, PlanDependencyCapture capture) {
+		Map<Long, Task> taskById = new HashMap<>();
+		for (Task task : plannableTasks) {
 			taskById.put(task.getId() != null ? task.getId() : 0L, task);
 		}
+		CandidateOrdering.Result ordered =
+				CandidateOrdering.order(
+						toCandidates(plannableTasks),
+						capture.assignments(),
+						capture.links(),
+						id -> taskById.get(id).getPriority());
+		return new PlanPipelineResult(
+				tasksInRankedOrder(taskById, ordered.orderedTaskIds()),
+				toPositionedPlanItems(ordered.orderedTaskIds()));
+	}
+
+	private List<Task> tasksInRankedOrder(Map<Long, Task> taskById, List<Long> orderedTaskIds) {
 		List<Task> rankedTasks = new ArrayList<>(orderedTaskIds.size());
 		for (Long taskId : orderedTaskIds) {
 			rankedTasks.add(taskById.get(taskId));
@@ -238,10 +208,10 @@ public class DailyPlanService {
 		return rankedTasks;
 	}
 
-	private List<AiPlanItem> toPositionedPlanItems(List<Long> orderedTaskIds) {
-		List<AiPlanItem> items = new ArrayList<>(orderedTaskIds.size());
+	private List<RankedPlanItem> toPositionedPlanItems(List<Long> orderedTaskIds) {
+		List<RankedPlanItem> items = new ArrayList<>(orderedTaskIds.size());
 		for (int index = 0; index < orderedTaskIds.size(); index++) {
-			items.add(new AiPlanItem(orderedTaskIds.get(index), index + 1));
+			items.add(new RankedPlanItem(orderedTaskIds.get(index), index + 1));
 		}
 		return items;
 	}
@@ -334,15 +304,7 @@ public class DailyPlanService {
 	private PlanDependencyCapture captureDependencies(
 			List<Task> plannableTasks, Long ownerId, LocalDate planDate) {
 		List<DependencyLink> links = taskQueryService.findLinksByOwnerId(ownerId);
-		List<RankingCandidate> candidates =
-				plannableTasks.stream()
-						.map(
-								task ->
-										new RankingCandidate(
-												task.getId() != null ? task.getId() : 0L,
-												task.getStatus(),
-												task.getDueDate()))
-						.toList();
+		List<RankingCandidate> candidates = toCandidates(plannableTasks);
 		List<InheritedAssignment> assignments =
 				InheritedRanking.assign(candidates, links, planDate, Set.of());
 		Map<Long, Long> checkpointIdByTaskId = new HashMap<>();
@@ -355,39 +317,14 @@ public class DailyPlanService {
 		return new PlanDependencyCapture(links, assignments, checkpointIdByTaskId);
 	}
 
-	private List<AiPlanTask> toAiPlanTasks(List<Task> tasks, PlanDependencyCapture capture) {
-		Map<Long, InheritedAssignment> assignmentByTaskId = new HashMap<>();
-		for (InheritedAssignment assignment : capture.assignments()) {
-			assignmentByTaskId.put(assignment.taskId(), assignment);
-		}
-		return tasks.stream()
+	private static List<RankingCandidate> toCandidates(List<Task> plannableTasks) {
+		return plannableTasks.stream()
 				.map(
-						task -> {
-							long taskId = task.getId() != null ? task.getId() : 0L;
-							InheritedAssignment assignment = assignmentByTaskId.get(taskId);
-							RankingGroup block =
-									assignment != null ? assignment.group() : RankingGroup.OPTIONAL;
-							List<Long> blockedBy = activeBlockerIds(taskId, capture.links());
-							return new AiPlanTask(
-									taskId,
-									task.getTitle(),
-									task.getDescription(),
-									task.getPriority(),
-									task.getDueDate(),
-									task.getEstimatedMinutes(),
-									task.getRemainingEffortMinutes(),
-									task.getStatus(),
-									block,
-									blockedBy);
-						})
-				.toList();
-	}
-
-	private static List<Long> activeBlockerIds(long taskId, List<DependencyLink> links) {
-		return links.stream()
-				.filter(link -> link.blockedId() == taskId && link.blockerPlannable())
-				.map(DependencyLink::blockerId)
-				.sorted()
+						task ->
+								new RankingCandidate(
+										task.getId() != null ? task.getId() : 0L,
+										task.getStatus(),
+										task.getDueDate()))
 				.toList();
 	}
 }

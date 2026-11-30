@@ -51,7 +51,7 @@ Every HTTP request passes through observability and security filters before reac
 3. **Controller** — Validates request DTOs (`@Valid`), delegates to a service, returns response DTOs. No repository access.
 4. **Service** — Business logic and transactions. Resolves the current user via `CurrentUser` → `UserContext`. Owner-scoped reads use `findByOwner_IdAndId` patterns. Generation, commitment mutations, and dependency-link edits take an **owner scheduling lock** (`SELECT … FOR UPDATE` on the user row). `GET /api/horizon` does not.
 5. **Repository** — Persistence only. Plan detail reads load task snapshots and blocks; list/history uses projection queries that never load block graphs.
-6. **Exception handling** — `GlobalExceptionHandler` maps domain exceptions to `ApiErrorResponse` JSON (**400**, **404**, **409**, **502**, etc.), including optional `code` and `requestId` from MDC.
+6. **Exception handling** — `GlobalExceptionHandler` maps domain exceptions to `ApiErrorResponse` JSON (**400**, **404**, **409**, etc.), including optional `code` and `requestId` from MDC.
 
 ```mermaid
 sequenceDiagram
@@ -94,7 +94,7 @@ Services never depend on auth API DTOs; they call `currentUser.getCurrentUser()`
 | `ObservabilityConfig` | Registers `RequestIdFilter` before Spring Security |
 | Actuator (config) | Exposes health (with liveness/readiness groups) and metrics; aggregate health and metrics require a session |
 
-Micrometer counters/timers in `OpenAiDailyPlanClient` and `DailyPlanRankingValidator` record bounded provider and ranking-rejection tags.
+Micrometer counters/timers in `OpenAiCompletionClient` record bounded provider tags, with a `feature` tag on `focusflow.ai.requests`, `focusflow.ai.retries`, and `focusflow.ai.failures`.
 
 ### Schema and migrations — Flyway
 
@@ -198,7 +198,7 @@ Credit rules: `DONE` subtracts the block's planned minutes, `PARTLY_DONE` subtra
 
 ### `schedule` — pure placement engine
 
-No Spring or JPA dependencies (enforced by ArchUnit). Consumed by plan generation after AI ranking.
+No Spring or JPA dependencies (enforced by ArchUnit). Consumed by plan generation after Java ranking.
 
 | Component | Role |
 |-----------|------|
@@ -213,9 +213,8 @@ No Spring or JPA dependencies (enforced by ArchUnit). Consumed by plan generatio
 | Component | Role |
 |-----------|------|
 | `DailyPlanController` | Paged summary list, `/by-date` (200/204), get-by-id, delete, generate, block progress, and re-plan under `/api/daily-plans` |
-| `DailyPlanService` | Orchestrates generate, list/get/by-date/delete, and re-plan; compare-and-replace and progress preconditions |
+| `DailyPlanService` | Orchestrates generate, list/get/by-date/delete, and re-plan; compare-and-replace and progress preconditions; ranks candidates through `CandidateOrdering` |
 | `BlockProgressService` | Records one block's outcome, correction, or crossing reconciliation; writes checkpoints through the `TaskService` facade |
-| `DailyPlanRankingValidator` | Reject-not-repair validation of AI ordering; increments Micrometer rejection counter with bounded reason tag |
 | `DailyPlanPersister` | Short transactional saves: `persistPlan` writes revision 1; `appendRevision` rechecks revision id and effort versions under the owner lock, then appends |
 | `DailyPlanResponseMapper` | Entity → `DailyPlanResponse`; **derives** `warning`, `needsRefresh`, the composed rail, and the day-wide actual counts on read |
 | `PlanReplacePreconditions` | Refuses generate and delete of a plan that carries any recorded outcome (**409** `PLAN_HAS_PROGRESS`) |
@@ -232,8 +231,7 @@ sequenceDiagram
   participant Controller
   participant PlanService as DailyPlanService
   participant TaskQuery as TaskQueryService
-  participant AI as DailyPlanAiClient
-  participant Validator as DailyPlanRankingValidator
+  participant Ordering as CandidateOrdering
   participant Persister as DailyPlanPersister
   participant Schedule as schedule package
   participant Repo as DailyPlanRepository
@@ -243,12 +241,10 @@ sequenceDiagram
   alt no plannable tasks
     PlanService-->>Controller: 400 BadRequest
   end
-  Note over PlanService,AI: No DB transaction during provider call
-  PlanService->>AI: AiDailyPlanRequest
-  AI-->>PlanService: ordered task ids
-  PlanService->>Validator: validate ranking
-  alt invalid ranking
-    PlanService-->>Controller: 502 AiProviderException
+  PlanService->>Ordering: candidates, assignments, links
+  Ordering-->>PlanService: ordered task ids and ranking groups
+  alt dependency repair would cross groups
+    PlanService-->>Controller: 500 BrokenDependencyOrderException
   end
   PlanService->>Persister: persistPlan
   Persister->>TaskQuery: reload selected tasks
@@ -263,11 +259,9 @@ Steps in code:
 
 1. Validate compare-and-replace: existing plan without `replacePlanId` → **409** `PLAN_EXISTS`; stale id → **409** `PLAN_CHANGED`; a latest plan with any recorded outcome → **409** `PLAN_HAS_PROGRESS`.
 2. Load plannable tasks (`OPEN`, `IN_PROGRESS`). Empty → **400**; more than 100 → **400** `PLAN_CANDIDATE_LIMIT`.
-3. Call `DailyPlanAiClient.generate` **outside** a database transaction.
-4. `DailyPlanRankingValidator.validate` — reject invalid AI output; throw `AiProviderException` → **502**, nothing saved. It does not reject a dependency inversion.
-5. `DependencyOrderRepair.repair` — put blockers before dependents inside the validated groups. A repair that would cross groups becomes `AiProviderException` → **502**, nothing saved. The horizon read maps the same exception to **500**.
-6. `DailyPlanPersister.persistPlan` (transactional, owner-locked): reload tasks, capture each task's current remaining effort and latest checkpoint id on its snapshot, run the scheduler, and save revision 1 with its blocks and dependency snapshot. A dependent whose active blocker is not fully placed is unplaced as `BLOCKED`. Missing task → **409**.
-7. Map to `DailyPlanResponse`; `warning` (including `blockedTasks`), `needsRefresh`, the composed rail, and the day-wide actual counts are derived on read, not stored as separate bits. `needsRefresh` stays the effort and plannability check. Dependency edits do not set it.
+3. `CandidateOrdering.order` — rank by group (must-continue, due-or-overdue, optional), inherited due date (undated last), priority, then id, and repair dependency order inside each group. Pure Java: no provider call and no database transaction. A repair that would cross groups throws `BrokenDependencyOrderException` → **500**, nothing saved; the horizon read maps the same exception to **500**.
+4. `DailyPlanPersister.persistPlan` (transactional, owner-locked): reload tasks, capture each task's current remaining effort and latest checkpoint id on its snapshot, run the scheduler, and save revision 1 with its blocks and dependency snapshot. A dependent whose active blocker is not fully placed is unplaced as `BLOCKED`. Missing task → **409**.
+5. Map to `DailyPlanResponse`; `warning` (including `blockedTasks`), `needsRefresh`, the composed rail, and the day-wide actual counts are derived on read, not stored as separate bits. `needsRefresh` stays the effort and plannability check. Dependency edits do not set it.
 
 **Recording progress:** `BlockProgressService.record` validates the input, checks `expectedProgressVersion`, then derives `BlockDisplayState` from `isSuperseded` (an older-revision block at or after the latest cutoff) and `isNoLongerNeeded` (an unused session of a finished or cancelled task). Only `ACTIONABLE` and `HISTORICAL` blocks are recordable. The branch order is finish, crossing, checkpoint, correction, provisional credit, so a save that both reconciles a crossing block and finishes it is a finish. A provisional credit folds through `RemainingEffortCalculator`; a rejection leaves the prior remainder. `DONE` and `PARTLY_DONE` put the task `IN_PROGRESS`.
 
@@ -278,7 +272,7 @@ sequenceDiagram
   participant Controller
   participant PlanService as DailyPlanService
   participant Fresh as PlanReplanFreshness
-  participant AI as DailyPlanAiClient
+  participant Ordering as CandidateOrdering
   participant Persister as DailyPlanPersister
   Controller->>PlanService: ReplanRequest
   PlanService->>PlanService: current date, snapshot, cutoff, elapsed work
@@ -289,8 +283,8 @@ sequenceDiagram
   alt stale revision or effort version
     PlanService-->>Controller: 409 PLAN_CHANGED
   end
-  Note over PlanService,AI: No DB transaction during provider call
-  PlanService->>AI: AiDailyPlanRequest
+  PlanService->>Ordering: rank remaining candidates
+  Ordering-->>PlanService: ordered task ids and ranking groups
   PlanService->>Persister: appendRevision
   Persister->>Persister: recheck revision id and effort versions under the owner lock
   Persister-->>Controller: DailyPlanResponse with the appended revision
@@ -318,13 +312,12 @@ Missing or unaligned query parameters are **400**. A repair that crosses ranking
 
 | Component | Role |
 |-----------|------|
-| `DailyPlanAiClient` | Interface — mockable in tests |
-| `OpenAiDailyPlanClient` | OpenAI-compatible HTTP implementation with bounded retry/timeouts and Micrometer timers/counters |
-| `DailyPlanPromptBuilder` | Prompt text with task lines, status, ranking rules |
-| `AiProviderException` | Provider/validation failures → **502** via `GlobalExceptionHandler` |
+| `CompletionClient` | Interface — `complete(feature, prompt)` returns the message content; mockable in tests |
+| `OpenAiCompletionClient` | OpenAI-compatible HTTP implementation with bounded retry/timeouts and `feature`-tagged Micrometer timers/counters |
+| `AiProviderException` | Provider failures → **502** via `GlobalExceptionHandler` |
 | `OpenAiProperties` / `OpenAiClientConfiguration` | Env-driven model, base URL, API key |
 
-The plan service depends on the interface, not the HTTP client directly.
+The client returns raw message content; each AI feature owns its prompt, JSON parsing, and validation. Plan generation does not use any `ai` type.
 
 ### `common/error` — API error contract
 
@@ -508,14 +501,14 @@ Open these packages in roughly this order to trace a request from HTTP to persis
 - **`security`** — `SecurityConfig`, `CsrfCookieFilter`, `CurrentUser`, and `UserContext` teach filter-chain configuration, cookie-based CSRF, a **401** authentication entry point, session logout, and how application code receives the current user without depending on auth API DTOs.
 - **`user`** — `User`, `UserRepository`, and `OwnerSchedulingLock` are the account entity, repository, and pessimistic lock used to serialize scheduling mutations per owner.
 - **`task`** — `TaskController`, `TaskService`, `TaskDependencyService`, `TaskQueryService`, and `TaskRepository` teach owner-scoped CRUD, transactions, mapping, and a small query facade. `TaskService` also owns the remaining-effort and checkpoint rules, and `UnplannedWorkService` shows off-rail work crediting the same ledger. `TaskQueryService` lets the plan feature read tasks and links without coupling directly to another feature's repository.
-- **`dependency`** — `DependencyCycleCheck`, `InheritedRanking`, and `DependencyOrderRepair` are pure Java. Read them to see why a blocker inherits urgency and why order is repaired after ranking validation.
+- **`dependency`** — `DependencyCycleCheck`, `InheritedRanking`, `CandidateOrdering`, and `DependencyOrderRepair` are pure Java. Read them to see why a blocker inherits urgency, how generate, re-plan, and the horizon share one ordering, and why order is repaired inside ranking groups.
 - **`preferences`** — `SchedulingPreferencesController`, `SchedulingPreferencesService`, and `SchedulingPreferenceDefaults` show effective reads versus explicit saves, validation, and full aggregate replacement for fixed breaks.
 - **`commitment`** — `CommitmentController` and `CommitmentService` show dated unavailable windows, overlap rejection, and owner locking alongside plan generation.
 - **`effort`** — `RemainingEffortCalculator` and `EffortEvent` are pure Java: fold ordered credits and checkpoints into a remainder, with no Spring or JPA. Read it first to understand why `DONE`, `PARTLY_DONE`, and `SKIPPED` credit differently.
-- **`schedule`** — `FreeIntervalPlanner`, `WorkPlacementPlanner`, and `SchedulePostconditionValidator` are pure Java: no Spring beans, easy to unit test, and invoked from `DailyPlanPersister` after AI ranking. `ReplanWindow`, `ElapsedWorkRules`, and `ComposedDay` add the re-plan cutoff, elapsed-work classification, and the composed rail.
+- **`schedule`** — `FreeIntervalPlanner`, `WorkPlacementPlanner`, and `SchedulePostconditionValidator` are pure Java: no Spring beans, easy to unit test, and invoked from `DailyPlanPersister` after Java ranking. `ReplanWindow`, `ElapsedWorkRules`, and `ComposedDay` add the re-plan cutoff, elapsed-work classification, and the composed rail.
 - **`plan`** — `DailyPlanController`, `DailyPlanService`, `DailyPlanRevision`, `DailyPlanTask`, `DailyPlanBlock`, and `DailyPlanRepository` show orchestration, revision-preserving persistence, scheduled blocks, owner-scoped reads, compare-and-replace generation, and re-planning. `BlockProgressService` shows outcome recording, corrections, and crossing reconciliation. `DailyPlanResponseMapper` derives warnings, freshness, and the composed rail on read. `HorizonService` shows the snapshot read that does not take the owner lock.
 - **`horizon`** — `HorizonForecaster` and `HorizonInput` are pure Java. `HorizonController` is the HTTP edge. The forecast does not create a revision.
-- **`ai`** — `DailyPlanAiClient` is the mockable provider boundary; `OpenAiDailyPlanClient` is the OpenAI-compatible implementation. Follow `DailyPlanPromptBuilder` to see structured prompt construction and `AiProviderException` to see provider failures become **502** responses.
+- **`ai`** — `CompletionClient` is the mockable provider boundary; `OpenAiCompletionClient` is the OpenAI-compatible implementation with retry, `Retry-After`, and `feature`-tagged metrics. Features own their prompt construction and JSON parsing; `AiProviderException` shows provider failures becoming **502** responses.
 - **`common/error`** — `GlobalExceptionHandler` and the exception types define the API error contract: validation or domain preconditions **400**, unauthenticated **401**, missing owner-scoped data **404**, coded conflicts **409**, and AI-provider failures **502**.
 - **Repositories and JPA fetching** — Compare owner-id repository methods. `DailyPlanRepository` uses projections for history and loads task/block graphs for detail while `open-in-view` is disabled.
 - **DTOs and validation** — Request/response records under each feature's `dto` package separate the HTTP contract from JPA entities.

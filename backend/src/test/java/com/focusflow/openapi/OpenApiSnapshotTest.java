@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
-import com.focusflow.testsupport.DailyPlanAiTestConfiguration;
 import com.focusflow.testsupport.PostgresTestcontainerConfig;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -31,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "dev"})
-@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+@Import(PostgresTestcontainerConfig.class)
 class OpenApiSnapshotTest {
 
 	private static final Path SNAPSHOT_PATH =

@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.focusflow.ai.AiPlanItem;
 import com.focusflow.plan.DailyPlan;
+import com.focusflow.plan.RankedPlanItem;
 import com.focusflow.plan.DailyPlanBlock;
 import com.focusflow.plan.DailyPlanPersister;
 import com.focusflow.plan.PlanDependencyCapture;
@@ -1025,7 +1025,7 @@ class PostgresIntegrationTest {
 								.build());
 		Long existingId = existing.getId();
 
-		List<AiPlanItem> aiItems = List.of(new AiPlanItem(task.getId(), 1));
+		List<RankedPlanItem> rankedItems = List.of(new RankedPlanItem(task.getId(), 1));
 		DailyPlanSchedule schedule =
 				new DailyPlanSchedule(
 						LocalTime.of(9, 0),
@@ -1059,7 +1059,7 @@ class PostgresIntegrationTest {
 										owner.getId(),
 										planDate,
 										existingId,
-										aiItems,
+										rankedItems,
 										List.of(task),
 										schedule,
 										new PlanDependencyCapture(List.of(), List.of(), Map.of())));
@@ -1391,7 +1391,7 @@ class PostgresIntegrationTest {
 										plan.getLatestRevision().getId(),
 										List.of(new TaskEffortVersion(task.getId(), task.getEffortVersion())),
 										LocalTime.of(11, 0),
-										List.of(new AiPlanItem(task.getId(), 1)),
+										List.of(new RankedPlanItem(task.getId(), 1)),
 										List.of(task),
 										schedule,
 										new PlanDependencyCapture(List.of(), List.of(), Map.of())));

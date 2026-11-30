@@ -69,6 +69,27 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
+	void unmappedPath_returns404_withStandardBody() throws Exception {
+		mockMvc.perform(get("/__test/errors/does-not-exist"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.status").value(404))
+				.andExpect(jsonPath("$.error").value("Not Found"))
+				.andExpect(jsonPath("$.message").value("Resource not found"))
+				.andExpect(jsonPath("$.path").value("/__test/errors/does-not-exist"))
+				.andExpect(jsonPath("$.code").doesNotExist())
+				.andExpect(jsonPath("$.details").doesNotExist());
+	}
+
+	@Test
+	void unmappedPath_includesRequestIdFromMdc() throws Exception {
+		MDC.put("requestId", "req-1");
+
+		mockMvc.perform(get("/__test/errors/does-not-exist"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.requestId").value("req-1"));
+	}
+
+	@Test
 	void forbidden_returns403_withStandardBody() throws Exception {
 		mockMvc.perform(get("/__test/errors/forbidden"))
 				.andExpect(status().isForbidden())

@@ -1,13 +1,13 @@
 # FocusFlow AI
 
-> Turn your task list into a realistic, clock-based plan for the day — ranked by AI, scheduled by deterministic Java.
+> Turn your task list into a realistic, clock-based plan for the day — ranked by rules, scheduled by deterministic Java.
 
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Flyway-336791)
 
-FocusFlow AI is a Java-first full-stack app. A Spring Boot backend manages tasks and AI-assisted daily plans; a React/Vite frontend provides the browser experience. The AI only **ranks** your tasks. A pure-Java scheduler then places them on a real clock, respecting your work window, breaks, commitments, and dependencies.
+FocusFlow AI is a Java-first full-stack app. A Spring Boot backend manages tasks and daily plans; a React/Vite frontend provides the browser experience. Java ranks your tasks deterministically, and a pure-Java scheduler places them on a real clock, respecting your work window, breaks, commitments, and dependencies. AI is optional and never drives planning; when enabled, it suggests estimates on request.
 
 ## Screenshots
 
@@ -21,7 +21,7 @@ FocusFlow AI is a Java-first full-stack app. A Spring Boot backend manages tasks
 
 ## Features
 
-- **AI-ranked, Java-scheduled days** — the model returns one ordered list of task ids; deterministic code places work into minute-aligned blocks and validates the result.
+- **Java-ranked, Java-scheduled days** — one shared comparator orders candidates the same way for generate, re-plan, and the horizon; deterministic code places work into minute-aligned blocks and validates the result.
 - **Rest-aware scheduling** — focus cadence, fixed breaks, commitments, and a trailing buffer.
 - **Progress and carry-over** — record done / partly done / skipped outcomes, reassess remaining effort, and re-plan while preserving schedule revisions.
 - **Task dependencies** — finish-to-start links with inherited urgency and automatic order repair.
@@ -65,7 +65,7 @@ The Gradle wrapper is included, so a global Gradle installation is not required.
    docker compose up -d
    ```
 
-3. Set AI provider variables in `.env` if you want live plan generation. They are optional for registration, login, and task CRUD:
+3. Set AI provider variables in `.env` only if you want AI-assisted features. They are optional for planning, registration, login, and task CRUD; generate and re-plan make no provider call and work with an empty key:
 
    ```env
    OPENAI_API_KEY=your-provider-key

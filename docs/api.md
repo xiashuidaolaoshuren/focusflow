@@ -109,7 +109,7 @@ Clients should branch on `code`, not `message` copy.
 |------|----------------|------|
 | `PLAN_EXISTS` | **409** | A plan already exists for `planDate` and `replacePlanId` was omitted |
 | `PLAN_CHANGED` | **409** | `replacePlanId` is stale (another plan is now latest for that date, or no plan exists); also a re-plan whose `expectedRevisionId` or `effortVersions` no longer match the server |
-| `TASK_MISSING_DURING_GENERATION` | **409** | A ranked task disappeared between the AI call and the transactional save |
+| `TASK_MISSING_DURING_GENERATION` | **409** | A ranked task disappeared between candidate ranking and the transactional save |
 | `PLAN_CANDIDATE_LIMIT` | **400** | More than 100 plannable tasks (`OPEN` + `IN_PROGRESS`) |
 | `PLAN_HAS_PROGRESS` | **409** | Generate or delete was asked for a plan that has at least one recorded block outcome. An unrecorded no-longer-needed session does not count |
 | `PROGRESS_CONFLICT` | **409** | `expectedProgressVersion` or `effortVersion` is behind the server. Refetch, then retry against the newer version |
@@ -123,8 +123,6 @@ Clients should branch on `code`, not `message` copy.
 | `SELF_DEPENDENCY` | **400** | `blockerTaskId` is the same task |
 | `DEPENDENCY_EXISTS` | **409** | That blocker/blocked pair already exists |
 | `DEPENDENCY_CYCLE` | **409** | The new link would close a cycle, including through a Done or Cancelled task |
-
-Invalid AI ranking returns **502** with `code` null. The server records bounded rejection reasons (`UNKNOWN_TASK`, `DUPLICATE_TASK`, `BLOCK_ORDER`, `MISSING_BLOCK_1`, `MISSING_BLOCK_2`, `MISSING_OPTIONAL`) in Micrometer only.
 
 ## Shared schemas
 
@@ -811,7 +809,7 @@ All daily-plan routes require session. Mutations require CSRF.
 
 ### `POST /api/daily-plans/generate`
 
-Generate a scheduled day from plannable tasks (`OPEN` and `IN_PROGRESS`) using each task's current remaining effort. The AI returns a total ordering; the Java scheduler places work into the effective window, reserves buffer, and snapshots each ranked task. Generating writes revision 1.
+Generate a scheduled day from plannable tasks (`OPEN` and `IN_PROGRESS`) using each task's current remaining effort. Java ranks candidates with the same comparator the horizon uses, then the Java scheduler places work into the effective window, reserves buffer, and snapshots each ranked task. Generating writes revision 1 and makes no AI provider call.
 
 Regenerating a date compare-and-replaces the latest plan for that owner and date when `replacePlanId` matches, and only while that plan has no recorded outcome. Once a plan has progress it is retained: use re-plan to append a revision, and record outcomes from the relative route.
 
@@ -839,9 +837,8 @@ Regenerating a date compare-and-replaces the latest plan for that owner and date
 | **400** | `message`: `no plannable tasks available for planning`, missing/invalid `planDate`, or `code`: `PLAN_CANDIDATE_LIMIT` |
 | **401** | Not authenticated |
 | **409** | `code`: `PLAN_EXISTS`, `PLAN_CHANGED`, `TASK_MISSING_DURING_GENERATION`, or `PLAN_HAS_PROGRESS` |
-| **502** | `ApiErrorResponse` — AI provider or ranking failure (`code` null; nothing saved) |
 
-On **502** or **409** during persist, nothing is saved.
+On **409** during persist, nothing is saved.
 
 **Example success (truncated)**
 
@@ -1056,7 +1053,6 @@ Re-plan runs only for the client current date and only when the plan has a compl
 | **401** | Not authenticated |
 | **404** | `message`: `daily plan not found` |
 | **409** | `code`: `REPLAN_NOT_TODAY`, `REPLAN_LEGACY_SNAPSHOT`, `REPLAN_WINDOW_ENDED`, `ELAPSED_WORK_UNRESOLVED`, `PLAN_CHANGED`, or `TASK_MISSING_DURING_GENERATION` |
-| **502** | `ApiErrorResponse` — AI provider or ranking failure (`code` null) |
 
 On any failure the previous revision stays actionable and nothing is appended. A reconciliation saved before a later failure stays saved.
 

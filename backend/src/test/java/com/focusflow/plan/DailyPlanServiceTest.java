@@ -12,12 +12,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.focusflow.ai.AiDailyPlanRequest;
-import com.focusflow.ai.AiDailyPlanResponse;
-import com.focusflow.ai.AiPlanItem;
-import com.focusflow.ai.AiPlanTask;
-import com.focusflow.ai.AiProviderException;
-import com.focusflow.ai.DailyPlanAiClient;
 import com.focusflow.commitment.CommitmentQueryService;
 import com.focusflow.common.error.BadRequestException;
 import com.focusflow.common.error.ConflictException;
@@ -35,7 +29,9 @@ import com.focusflow.preferences.SchedulingPreferencesQueryService;
 import com.focusflow.security.CurrentUser;
 import com.focusflow.security.UserContext;
 import com.focusflow.schedule.CommitmentWindow;
+import com.focusflow.dependency.BrokenDependencyOrderException;
 import com.focusflow.dependency.DependencyLink;
+import com.focusflow.dependency.InheritedAssignment;
 import com.focusflow.dependency.RankingGroup;
 import com.focusflow.task.Task;
 import com.focusflow.schedule.BlockKind;
@@ -56,7 +52,9 @@ import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,14 +68,9 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.mockito.Spy;
 
 @ExtendWith(MockitoExtension.class)
 class DailyPlanServiceTest {
-
-	@Mock
-	private DailyPlanAiClient aiClient;
 
 	@Mock
 	private TaskQueryService taskQueryService;
@@ -106,10 +99,6 @@ class DailyPlanServiceTest {
 	@Mock
 	private CommitmentQueryService commitmentQueryService;
 
-	@Spy
-	private DailyPlanRankingValidator rankingValidator =
-			new DailyPlanRankingValidator(new SimpleMeterRegistry());
-
 	private DailyPlanResponseMapper responseMapper;
 
 	private DailyPlanService dailyPlanService;
@@ -123,14 +112,12 @@ class DailyPlanServiceTest {
 		lenient().when(taskQueryService.findLinksByOwnerId(anyLong())).thenReturn(List.of());
 		dailyPlanService =
 				new DailyPlanService(
-						aiClient,
 						taskQueryService,
 						taskService,
 						currentUser,
 						dailyPlanRepository,
 						persister,
 						responseMapper,
-						rankingValidator,
 						scheduler,
 						ownerSchedulingLock,
 						schedulingPreferencesQueryService,
@@ -140,6 +127,16 @@ class DailyPlanServiceTest {
 						dailyPlanRepository.findFirstByOwner_IdAndPlanDateOrderByCreatedAtDescIdDesc(
 								anyLong(), any()))
 				.thenReturn(Optional.empty());
+	}
+
+	private static Task task(long id, TaskStatus status, LocalDate dueDate) {
+		Task task = new Task();
+		ReflectionTestUtils.setField(task, "id", id);
+		task.setTitle("Task " + id);
+		task.setStatus(status);
+		task.setPriority(TaskPriority.MEDIUM);
+		task.setDueDate(dueDate);
+		return task;
 	}
 
 	private List<Task> plannableTasks(int count) {
@@ -292,8 +289,6 @@ class DailyPlanServiceTest {
 		task.setEstimatedMinutes(30);
 
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
 
 		LocalDate planDate = LocalDate.of(2026, 6, 1);
 		DailyPlanSchedule schedule = stubSchedule();
@@ -302,30 +297,75 @@ class DailyPlanServiceTest {
 
 		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
 
-		verify(aiClient).generate(any(AiDailyPlanRequest.class));
 		verify(scheduler).compose(eq(planDate), eq(List.of(task)), any(), any(), any());
 		verify(persister)
 				.persistPlan(
 						eq(42L),
 						eq(planDate),
 						eq(null),
-						eq(List.of(new AiPlanItem(1L, 1))),
+						eq(List.of(new RankedPlanItem(1L, 1))),
 						eq(List.of(task)),
 						eq(schedule),
 						any());
 	}
 
 	@Test
-	void generate_loadsSchedulingInputsBeforeProviderCall() {
+	void generate_persistsComparatorOrder() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Continue work");
-		task.setStatus(TaskStatus.IN_PROGRESS);
-		task.setPriority(TaskPriority.MEDIUM);
-		task.setEstimatedMinutes(30);
+		LocalDate planDate = LocalDate.of(2026, 6, 1);
+		Task firstInInput = task(10L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 5));
+		Task earlierDue = task(20L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 2));
+		Task due = task(30L, TaskStatus.OPEN, planDate);
+		Task optional = task(40L, TaskStatus.OPEN, LocalDate.of(2026, 8, 1));
+		List<Task> tasks = List.of(firstInInput, earlierDue, due, optional);
+		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(tasks);
+		stubSchedulerCompose();
+		stubPersisterReturnWithWarning(null);
+
+		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
+
+		verify(persister)
+				.persistPlan(
+						eq(42L),
+						eq(planDate),
+						eq(null),
+						eq(
+								List.of(
+										new RankedPlanItem(20L, 1),
+										new RankedPlanItem(10L, 2),
+										new RankedPlanItem(30L, 3),
+										new RankedPlanItem(40L, 4))),
+						eq(List.of(earlierDue, firstInInput, due, optional)),
+						any(),
+						any());
+	}
+
+	@Test
+	void generate_whenOrderingRepairCannotEmit_throwsBrokenDependencyOrderAndDoesNotPersist() {
+		when(currentUser.getCurrentUser())
+				.thenReturn(new UserContext(42L, "user@example.com", "user"));
+
+		LocalDate planDate = LocalDate.of(2026, 6, 1);
+		Task one = task(1L, TaskStatus.OPEN, null);
+		Task two = task(2L, TaskStatus.OPEN, null);
+		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(one, two));
+		when(taskQueryService.findLinksByOwnerId(42L))
+				.thenReturn(List.of(new DependencyLink(1L, 2L, true), new DependencyLink(2L, 1L, true)));
+
+		assertThatThrownBy(() -> dailyPlanService.generate(new GeneratePlanRequest(planDate, null)))
+				.isInstanceOf(BrokenDependencyOrderException.class);
+
+		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void generate_loadsSchedulingInputsBeforeCompose() {
+		when(currentUser.getCurrentUser())
+				.thenReturn(new UserContext(42L, "user@example.com", "user"));
+
+		Task task = task(1L, TaskStatus.IN_PROGRESS, null);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
 
 		LocalDate planDate = LocalDate.of(2026, 6, 1);
@@ -335,21 +375,17 @@ class DailyPlanServiceTest {
 		lenient().when(schedulingPreferencesQueryService.effectiveFor(42L)).thenReturn(preferences);
 		lenient().when(commitmentQueryService.windowsFor(42L, planDate)).thenReturn(commitments);
 		lenient()
-				.when(scheduler.compose(planDate, List.of(task), preferences, commitments))
+				.when(scheduler.compose(eq(planDate), eq(List.of(task)), eq(preferences), eq(commitments), any()))
 				.thenReturn(stubSchedule());
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
 		stubPersisterReturnWithWarning(null);
 
 		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
 
-		InOrder inOrder = inOrder(schedulingPreferencesQueryService, commitmentQueryService, aiClient);
+		InOrder inOrder = inOrder(schedulingPreferencesQueryService, commitmentQueryService, scheduler);
 		inOrder.verify(schedulingPreferencesQueryService).effectiveFor(42L);
 		inOrder.verify(commitmentQueryService).windowsFor(42L, planDate);
-		inOrder.verify(aiClient).generate(any(AiDailyPlanRequest.class));
-		verify(scheduler).compose(eq(planDate), eq(List.of(task)), eq(preferences), eq(commitments), any());
+		inOrder.verify(scheduler).compose(eq(planDate), eq(List.of(task)), eq(preferences), eq(commitments), any());
 	}
-
 	private EffectiveSchedulingPreferences defaultEffectivePreferences() {
 		return new EffectiveSchedulingPreferences(
 				LocalTime.of(9, 0),
@@ -366,102 +402,73 @@ class DailyPlanServiceTest {
 	}
 
 	@Test
-	void generate_callsAiClientWithCurrentUserActiveTasks() {
+	void generate_schedulesCurrentUserActiveTasks() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Write tests");
+		Task task = task(1L, TaskStatus.OPEN, null);
 		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.OPEN);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
-
 		stubSchedulerCompose();
 		stubPersisterReturnWithWarning(null);
 
 		dailyPlanService.generate(new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null));
 
-		ArgumentCaptor<AiDailyPlanRequest> captor = ArgumentCaptor.forClass(AiDailyPlanRequest.class);
-		verify(aiClient).generate(captor.capture());
-		assertThat(captor.getValue().tasks()).hasSize(1);
-		assertThat(captor.getValue().planDate()).isEqualTo(LocalDate.of(2026, 6, 1));
+		verify(scheduler)
+				.compose(eq(LocalDate.of(2026, 6, 1)), eq(List.of(task)), any(), any(), any());
 	}
-
 	@Test
-	void generate_capturesLinksAssignmentsAndCheckpointsBeforeProviderCall() {
+	void generate_capturesLinksAndCheckpointsBeforeCompose() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 		LocalDate planDate = LocalDate.of(2026, 6, 1);
 
-		Task blocker = new Task();
-		ReflectionTestUtils.setField(blocker, "id", 1L);
-		blocker.setTitle("Blocker");
-		blocker.setStatus(TaskStatus.IN_PROGRESS);
-		blocker.setPriority(TaskPriority.MEDIUM);
+		Task blocker = task(1L, TaskStatus.IN_PROGRESS, null);
+		Task blocked = task(2L, TaskStatus.OPEN, planDate);
 
-		Task blocked = new Task();
-		ReflectionTestUtils.setField(blocked, "id", 2L);
-		blocked.setTitle("Blocked");
-		blocked.setStatus(TaskStatus.OPEN);
-		blocked.setPriority(TaskPriority.MEDIUM);
-		blocked.setDueDate(planDate);
-
-		List<Task> plannable = List.of(blocker, blocked);
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(plannable);
+		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(blocker, blocked));
 		when(taskQueryService.findLinksByOwnerId(42L))
 				.thenReturn(List.of(new DependencyLink(1L, 2L, true)));
 		when(taskService.latestCheckpointId(blocker)).thenReturn(Optional.of(10L));
 		when(taskService.latestCheckpointId(blocked)).thenReturn(Optional.empty());
-
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L, 2L)));
 		stubSchedulerCompose();
 		stubPersisterReturnWithWarning(null);
 
 		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
 
-		InOrder captureOrder =
-				inOrder(taskQueryService, taskService, aiClient);
+		InOrder captureOrder = inOrder(taskQueryService, taskService, scheduler);
 		captureOrder.verify(taskQueryService).findLinksByOwnerId(42L);
 		captureOrder.verify(taskService).latestCheckpointId(blocker);
 		captureOrder.verify(taskService).latestCheckpointId(blocked);
-		captureOrder.verify(aiClient).generate(any(AiDailyPlanRequest.class));
+		captureOrder.verify(scheduler).compose(any(), any(), any(), any(), any());
 
-		ArgumentCaptor<AiDailyPlanRequest> captor = ArgumentCaptor.forClass(AiDailyPlanRequest.class);
-		verify(aiClient).generate(captor.capture());
-		AiPlanTask blockerTask =
-				captor.getValue().tasks().stream().filter(t -> t.id() == 1L).findFirst().orElseThrow();
-		AiPlanTask blockedTask =
-				captor.getValue().tasks().stream().filter(t -> t.id() == 2L).findFirst().orElseThrow();
-		assertThat(blockerTask.block()).isEqualTo(RankingGroup.MUST_CONTINUE);
-		assertThat(blockerTask.blockedBy()).isEmpty();
-		assertThat(blockedTask.block()).isEqualTo(RankingGroup.DUE_OR_OVERDUE);
-		assertThat(blockedTask.blockedBy()).containsExactly(1L);
+		ArgumentCaptor<PlanDependencyCapture> captureCaptor =
+				ArgumentCaptor.forClass(PlanDependencyCapture.class);
+		verify(persister)
+				.persistPlan(
+						eq(42L),
+						eq(planDate),
+						eq(null),
+						eq(List.of(new RankedPlanItem(1L, 1), new RankedPlanItem(2L, 2))),
+						any(),
+						any(),
+						captureCaptor.capture());
+		Map<Long, RankingGroup> groups =
+				captureCaptor.getValue().assignments().stream()
+						.collect(Collectors.toMap(InheritedAssignment::taskId, InheritedAssignment::group));
+		assertThat(groups).containsEntry(1L, RankingGroup.MUST_CONTINUE);
+		assertThat(groups).containsEntry(2L, RankingGroup.DUE_OR_OVERDUE);
 	}
-
 	@Test
-	void replan_capturesLinksAssignmentsAndCheckpointsBeforeProviderCall() {
+	void replan_capturesLinksAndCheckpointsBeforeCompose() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 		LocalDate planDate = LocalDate.of(2026, 6, 1);
 		DailyPlan plan = planWithCompleteSnapshot(7L, planDate);
 		when(dailyPlanRepository.findByOwner_IdAndId(42L, 7L)).thenReturn(Optional.of(plan));
 
-		Task blocker = new Task();
-		ReflectionTestUtils.setField(blocker, "id", 1L);
-		blocker.setTitle("Blocker");
-		blocker.setStatus(TaskStatus.IN_PROGRESS);
-		blocker.setPriority(TaskPriority.MEDIUM);
-
-		Task blocked = new Task();
-		ReflectionTestUtils.setField(blocked, "id", 2L);
-		blocked.setTitle("Blocked");
-		blocked.setStatus(TaskStatus.OPEN);
-		blocked.setPriority(TaskPriority.MEDIUM);
-		blocked.setDueDate(planDate);
+		Task blocker = task(1L, TaskStatus.IN_PROGRESS, null);
+		Task blocked = task(2L, TaskStatus.OPEN, planDate);
 
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(blocker, blocked));
 		when(taskQueryService.findLinksByOwnerId(42L))
@@ -472,10 +479,8 @@ class DailyPlanServiceTest {
 		when(taskService.latestCheckpointId(blocker)).thenReturn(Optional.of(11L));
 		when(taskService.latestCheckpointId(blocked)).thenReturn(Optional.of(12L));
 		when(commitmentQueryService.windowsFor(42L, planDate)).thenReturn(List.of());
-		when(aiClient.generate(any())).thenReturn(new AiDailyPlanResponse(List.of(1L, 2L)));
 		when(scheduler.compose(any(), any(), any(), any(), any())).thenReturn(stubSchedule());
-		when(persister.appendRevision(
-						any(), any(), any(), any(), any(), any(), any(), any()))
+		when(persister.appendRevision(any(), any(), any(), any(), any(), any(), any(), any()))
 				.thenReturn(
 						DailyPlanResponseTestSupport.minimal(
 								7L, planDate, Instant.parse("2026-06-01T09:00:00Z"), null));
@@ -489,21 +494,78 @@ class DailyPlanServiceTest {
 
 		dailyPlanService.replan(7L, request);
 
-		InOrder captureOrder =
-				inOrder(taskQueryService, taskService, aiClient);
+		InOrder captureOrder = inOrder(taskQueryService, taskService, scheduler);
 		captureOrder.verify(taskQueryService).findLinksByOwnerId(42L);
 		captureOrder.verify(taskService).latestCheckpointId(blocker);
 		captureOrder.verify(taskService).latestCheckpointId(blocked);
-		captureOrder.verify(aiClient).generate(any());
+		captureOrder.verify(scheduler).compose(any(), any(), any(), any(), any());
 
-		ArgumentCaptor<AiDailyPlanRequest> captor = ArgumentCaptor.forClass(AiDailyPlanRequest.class);
-		verify(aiClient).generate(captor.capture());
-		AiPlanTask blockedTask =
-				captor.getValue().tasks().stream().filter(t -> t.id() == 2L).findFirst().orElseThrow();
-		assertThat(blockedTask.block()).isEqualTo(RankingGroup.DUE_OR_OVERDUE);
-		assertThat(blockedTask.blockedBy()).containsExactly(1L);
+		ArgumentCaptor<PlanDependencyCapture> captureCaptor =
+				ArgumentCaptor.forClass(PlanDependencyCapture.class);
+		verify(persister)
+				.appendRevision(
+						eq(7L),
+						eq(100L),
+						any(),
+						eq(LocalTime.of(14, 0)),
+						eq(List.of(new RankedPlanItem(1L, 1), new RankedPlanItem(2L, 2))),
+						any(),
+						any(),
+						captureCaptor.capture());
+		Map<Long, RankingGroup> groups =
+				captureCaptor.getValue().assignments().stream()
+						.collect(Collectors.toMap(InheritedAssignment::taskId, InheritedAssignment::group));
+		assertThat(groups).containsEntry(2L, RankingGroup.DUE_OR_OVERDUE);
 	}
 
+	@Test
+	void replan_persistsComparatorOrder() {
+		when(currentUser.getCurrentUser())
+				.thenReturn(new UserContext(42L, "user@example.com", "user"));
+
+		LocalDate planDate = LocalDate.of(2026, 6, 1);
+		DailyPlan plan = planWithCompleteSnapshot(7L, planDate);
+		when(dailyPlanRepository.findByOwner_IdAndId(42L, 7L)).thenReturn(Optional.of(plan));
+
+		Task firstInInput = task(10L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 5));
+		Task earlierDue = task(20L, TaskStatus.IN_PROGRESS, LocalDate.of(2026, 6, 2));
+		Task due = task(30L, TaskStatus.OPEN, planDate);
+		Task optional = task(40L, TaskStatus.OPEN, LocalDate.of(2026, 8, 1));
+		when(taskQueryService.findPlannableTasksByOwnerId(42L))
+				.thenReturn(List.of(firstInInput, earlierDue, due, optional));
+		when(commitmentQueryService.windowsFor(42L, planDate)).thenReturn(List.of());
+		stubSchedulerCompose();
+		when(persister.appendRevision(any(), any(), any(), any(), any(), any(), any(), any()))
+				.thenReturn(
+						DailyPlanResponseTestSupport.minimal(
+								7L, planDate, Instant.parse("2026-06-01T09:00:00Z"), null));
+
+		List<TaskEffortVersion> effortVersions =
+				List.of(
+						new TaskEffortVersion(10L, 0),
+						new TaskEffortVersion(20L, 0),
+						new TaskEffortVersion(30L, 0),
+						new TaskEffortVersion(40L, 0));
+		ReplanRequest request = new ReplanRequest(planDate, LocalTime.of(14, 0), 100L, effortVersions);
+
+		dailyPlanService.replan(7L, request);
+
+		verify(persister)
+				.appendRevision(
+						eq(7L),
+						eq(100L),
+						eq(effortVersions),
+						eq(LocalTime.of(14, 0)),
+						eq(
+								List.of(
+										new RankedPlanItem(20L, 1),
+										new RankedPlanItem(10L, 2),
+										new RankedPlanItem(30L, 3),
+										new RankedPlanItem(40L, 4))),
+						eq(List.of(earlierDue, firstInInput, due, optional)),
+						any(),
+						any());
+	}
 	@Test
 	void generate_whenNoPlannableTasks_rejectsBeforeProviderCall() {
 		when(currentUser.getCurrentUser())
@@ -514,7 +576,6 @@ class DailyPlanServiceTest {
 				.isInstanceOf(BadRequestException.class)
 				.hasMessage("no plannable tasks available for planning");
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -535,7 +596,6 @@ class DailyPlanServiceTest {
 								assertThat(((BadRequestException) ex).getCode())
 										.isEqualTo("PLAN_CANDIDATE_LIMIT"));
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -559,7 +619,6 @@ class DailyPlanServiceTest {
 										.isEqualTo("PLAN_HAS_PROGRESS"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -581,7 +640,6 @@ class DailyPlanServiceTest {
 						ex ->
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_EXISTS"));
 
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -603,8 +661,6 @@ class DailyPlanServiceTest {
 		task.setPriority(TaskPriority.MEDIUM);
 		task.setEstimatedMinutes(30);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
 
 		DailyPlanSchedule schedule = stubSchedule();
 		stubSchedulerCompose();
@@ -617,7 +673,7 @@ class DailyPlanServiceTest {
 						eq(42L),
 						eq(planDate),
 						eq(5L),
-						eq(List.of(new AiPlanItem(1L, 1))),
+						eq(List.of(new RankedPlanItem(1L, 1))),
 						eq(List.of(task)),
 						eq(schedule),
 						any());
@@ -638,7 +694,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -661,7 +716,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
@@ -684,107 +738,49 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_EXISTS"));
 
 		verify(taskQueryService, never()).findPlannableTasksByOwnerId(anyLong());
-		verify(aiClient, never()).generate(any());
 		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
 
 	@Test
-	void generate_delegatesToRankingValidator() {
+	void generate_whenOnlyInProgressTasks_persistsThemFirst() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Continue work");
-		task.setStatus(TaskStatus.IN_PROGRESS);
-		task.setPriority(TaskPriority.MEDIUM);
-		task.setEstimatedMinutes(30);
-
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
-
-		stubSchedulerCompose();
-		stubPersisterReturnWithWarning(null);
-
-		LocalDate planDate = LocalDate.of(2026, 6, 1);
-		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
-
-		verify(rankingValidator).validateOrder(any(), eq(List.of(1L)));
-	}
-
-	@Test
-	void generate_whenOnlyInProgressTasks_callsProvider() {
-		when(currentUser.getCurrentUser())
-				.thenReturn(new UserContext(42L, "user@example.com", "user"));
-
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Continue work");
+		Task task = task(1L, TaskStatus.IN_PROGRESS, null);
 		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.IN_PROGRESS);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
-
 		stubSchedulerCompose();
 		stubPersisterReturnWithWarning(null);
 
-		LocalDate planDate = LocalDate.of(2026, 6, 1);
-		dailyPlanService.generate(new GeneratePlanRequest(planDate, null));
+		dailyPlanService.generate(new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null));
 
-		ArgumentCaptor<AiDailyPlanRequest> captor = ArgumentCaptor.forClass(AiDailyPlanRequest.class);
-		verify(aiClient).generate(captor.capture());
-		assertThat(captor.getValue().tasks()).hasSize(1);
-		assertThat(captor.getValue().tasks().getFirst().status()).isEqualTo(TaskStatus.IN_PROGRESS);
+		verify(persister)
+				.persistPlan(
+						eq(42L),
+						eq(LocalDate.of(2026, 6, 1)),
+						eq(null),
+						eq(List.of(new RankedPlanItem(1L, 1))),
+						eq(List.of(task)),
+						any(),
+						any());
 	}
-
 	@Test
 	void generate_doesNotFallbackToTodayWhenPlanDateNull() {
 		when(currentUser.getCurrentUser())
 				.thenReturn(new UserContext(42L, "user@example.com", "user"));
 
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Task 1");
+		Task task = task(1L, TaskStatus.OPEN, null);
 		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.OPEN);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
-
 		stubSchedulerCompose();
 		stubPersisterReturnWithWarning(null);
 
 		dailyPlanService.generate(new GeneratePlanRequest(null, null));
 
-		ArgumentCaptor<AiDailyPlanRequest> captor = ArgumentCaptor.forClass(AiDailyPlanRequest.class);
-		verify(aiClient).generate(captor.capture());
-		assertThat(captor.getValue().planDate()).isNull();
+		verify(persister)
+				.persistPlan(eq(42L), eq(null), eq(null), any(), any(), any(), any());
 	}
-
-	@Test
-	void generate_whenAiClientThrows_propagatesAiProviderException() {
-		when(currentUser.getCurrentUser())
-				.thenReturn(new UserContext(42L, "user@example.com", "user"));
-
-		Task task = new Task();
-		task.setTitle("Task 1");
-		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.OPEN);
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenThrow(new AiProviderException("provider down"));
-
-		assertThatThrownBy(
-						() ->
-								dailyPlanService.generate(
-										new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null)))
-				.isInstanceOf(AiProviderException.class)
-				.hasMessage("provider down");
-	}
-
 	@Test
 	void generate_delegatesPersistPlanAndReturnsResponse() {
 		when(currentUser.getCurrentUser())
@@ -797,8 +793,6 @@ class DailyPlanServiceTest {
 		task.setStatus(TaskStatus.OPEN);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
 
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
 
 		LocalDate planDate = LocalDate.of(2026, 6, 1);
 		DailyPlanSchedule schedule = stubSchedule();
@@ -813,7 +807,7 @@ class DailyPlanServiceTest {
 						eq(42L),
 						eq(planDate),
 						eq(null),
-						eq(List.of(new AiPlanItem(1L, 1))),
+						eq(List.of(new RankedPlanItem(1L, 1))),
 						eq(List.of(task)),
 						eq(schedule),
 						any());
@@ -831,8 +825,6 @@ class DailyPlanServiceTest {
 		task.setPriority(TaskPriority.HIGH);
 		task.setStatus(TaskStatus.IN_PROGRESS);
 		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(1L)));
 		when(scheduler.compose(any(), any(), any(), any(), any()))
 				.thenThrow(
 						new SchedulePostconditionException(
@@ -845,53 +837,6 @@ class DailyPlanServiceTest {
 										new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null)))
 				.isInstanceOf(SchedulePostconditionException.class);
 
-		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
-	}
-
-	@Test
-	void generate_whenRankingValidationFails_doesNotSave() {
-		when(currentUser.getCurrentUser())
-				.thenReturn(new UserContext(42L, "user@example.com", "user"));
-
-		Task task = new Task();
-		ReflectionTestUtils.setField(task, "id", 1L);
-		task.setTitle("Continue work");
-		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.IN_PROGRESS);
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of()));
-
-		assertThatThrownBy(
-						() ->
-								dailyPlanService.generate(
-										new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null)))
-				.isInstanceOf(AiProviderException.class);
-
-		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
-		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
-	}
-
-	@Test
-	void generate_whenAiReturnsUnknownTaskId_throwsAiProviderException() {
-		when(currentUser.getCurrentUser())
-				.thenReturn(new UserContext(42L, "user@example.com", "user"));
-
-		Task task = new Task();
-		task.setTitle("Task 1");
-		task.setPriority(TaskPriority.HIGH);
-		task.setStatus(TaskStatus.OPEN);
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(aiClient.generate(any(AiDailyPlanRequest.class)))
-				.thenReturn(new AiDailyPlanResponse(List.of(999L)));
-
-		assertThatThrownBy(
-						() ->
-								dailyPlanService.generate(
-										new GeneratePlanRequest(LocalDate.of(2026, 6, 1), null)))
-				.isInstanceOf(AiProviderException.class);
-
-		verify(scheduler, never()).compose(any(), any(), any(), any(), any());
 		verify(persister, never()).persistPlan(any(), any(), any(), any(), any(), any(), any());
 	}
 
@@ -1212,33 +1157,6 @@ class DailyPlanServiceTest {
 						ex ->
 								assertThat(((ConflictException) ex).getCode()).isEqualTo("PLAN_CHANGED"));
 
-		verify(aiClient, never()).generate(any());
-		verify(persister, never())
-				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
-	}
-
-	@Test
-	void replan_whenProviderFails_doesNotAppendRevision() {
-		when(currentUser.getCurrentUser())
-				.thenReturn(new UserContext(42L, "user@example.com", "user"));
-		DailyPlan plan = planWithCompleteSnapshot(7L, LocalDate.of(2026, 6, 1));
-		when(dailyPlanRepository.findByOwner_IdAndId(42L, 7L)).thenReturn(Optional.of(plan));
-		Task task = plannableTasks(1).getFirst();
-		when(taskQueryService.findPlannableTasksByOwnerId(42L)).thenReturn(List.of(task));
-		when(commitmentQueryService.windowsFor(42L, LocalDate.of(2026, 6, 1)))
-				.thenReturn(List.of());
-		when(aiClient.generate(any())).thenThrow(new AiProviderException("provider unavailable"));
-
-		ReplanRequest request =
-				new ReplanRequest(
-						LocalDate.of(2026, 6, 1),
-						LocalTime.of(14, 0),
-						100L,
-						List.of(new TaskEffortVersion(1L, 0)));
-
-		assertThatThrownBy(() -> dailyPlanService.replan(7L, request))
-				.isInstanceOf(AiProviderException.class);
-
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}
@@ -1271,7 +1189,6 @@ class DailyPlanServiceTest {
 
 		dailyPlanService.replan(7L, request);
 
-		verify(aiClient, never()).generate(any());
 		verify(persister)
 				.appendRevision(
 						eq(7L),
@@ -1333,7 +1250,6 @@ class DailyPlanServiceTest {
 		assertThat(preferencesCaptor.getValue().cadenceEnabled()).isTrue();
 		assertThat(preferencesCaptor.getValue().fixedBreaks()).hasSize(1);
 		verify(schedulingPreferencesQueryService, never()).effectiveFor(anyLong());
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1357,7 +1273,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("REPLAN_WINDOW_ENDED"));
 
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1396,7 +1311,6 @@ class DailyPlanServiceTest {
 				.isInstanceOf(BadRequestException.class)
 				.hasMessage("times must be minute-aligned");
 
-		verify(aiClient, never()).generate(any());
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}
@@ -1429,7 +1343,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("ELAPSED_WORK_UNRESOLVED"));
 
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1456,7 +1369,6 @@ class DailyPlanServiceTest {
 										.isEqualTo("REPLAN_LEGACY_SNAPSHOT"));
 
 		verify(schedulingPreferencesQueryService, never()).effectiveFor(anyLong());
-		verify(aiClient, never()).generate(any());
 	}
 
 	@Test
@@ -1480,7 +1392,6 @@ class DailyPlanServiceTest {
 								assertThat(((ConflictException) ex).getCode())
 										.isEqualTo("REPLAN_NOT_TODAY"));
 
-		verify(aiClient, never()).generate(any());
 		verify(persister, never())
 				.appendRevision(any(), any(), any(), any(), any(), any(), any(), any());
 	}

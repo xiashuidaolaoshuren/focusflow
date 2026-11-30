@@ -4,7 +4,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.focusflow.testsupport.DailyPlanAiTestConfiguration;
 import com.focusflow.testsupport.PostgresTestcontainerConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import({DailyPlanAiTestConfiguration.class, PostgresTestcontainerConfig.class})
+@Import(PostgresTestcontainerConfig.class)
 class ActuatorSecurityTest {
 
 	@Autowired
