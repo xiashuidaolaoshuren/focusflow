@@ -1,9 +1,12 @@
 package com.focusflow.common.error;
 
+import static com.focusflow.common.error.GlobalExceptionHandlerTestController.PRIVATE_PROVIDER_MESSAGE;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,9 +16,11 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 @WebMvcTest(controllers = GlobalExceptionHandlerTestController.class)
 @Import(GlobalExceptionHandler.class)
@@ -36,15 +41,6 @@ class GlobalExceptionHandlerTest {
 
 		mockMvc.perform(get("/__test/errors/not-found"))
 				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.requestId").value("req-1"));
-	}
-
-	@Test
-	void aiProvider_includesRequestIdFromMdc() throws Exception {
-		MDC.put("requestId", "req-1");
-
-		mockMvc.perform(get("/__test/errors/ai-provider"))
-				.andExpect(status().isBadGateway())
 				.andExpect(jsonPath("$.requestId").value("req-1"));
 	}
 
@@ -101,13 +97,44 @@ class GlobalExceptionHandlerTest {
 	}
 
 	@Test
-	void aiProvider_returns502_withStandardBody() throws Exception {
-		mockMvc.perform(get("/__test/errors/ai-provider"))
-				.andExpect(status().isBadGateway())
-				.andExpect(jsonPath("$.status").value(502))
-				.andExpect(jsonPath("$.error").value("Bad Gateway"))
-				.andExpect(jsonPath("$.message").value("provider failed"))
-				.andExpect(jsonPath("$.path").value("/__test/errors/ai-provider"))
+	void aiProvider_returns502_withSafeCodedBody() throws Exception {
+		assertAiError("/ai-provider", HttpStatus.BAD_GATEWAY,
+				"AI_UNAVAILABLE", "AI provider request failed")
+				.andExpect(content().string(not(containsString(PRIVATE_PROVIDER_MESSAGE))));
+	}
+
+	@Test
+	void aiDisabled_returns503_withCodedBody() throws Exception {
+		assertAiError("/ai-disabled", HttpStatus.SERVICE_UNAVAILABLE,
+				"AI_ASSIST_DISABLED", "AI assist is disabled");
+	}
+
+	@Test
+	void aiInvalidResponse_returns502_withSafeCodedBody() throws Exception {
+		assertAiError("/ai-invalid-response", HttpStatus.BAD_GATEWAY,
+				"AI_INVALID_RESPONSE", "AI provider returned an invalid response")
+				.andExpect(content().string(not(containsString(PRIVATE_PROVIDER_MESSAGE))));
+	}
+
+	@Test
+	void aiRateLimited_returns429_withCodedBody() throws Exception {
+		assertAiError("/ai-rate-limited", HttpStatus.TOO_MANY_REQUESTS,
+				"AI_RATE_LIMITED", "AI request limit reached");
+	}
+
+	private ResultActions assertAiError(String path, HttpStatus status, String code, String message)
+			throws Exception {
+		MDC.put("requestId", "req-1");
+		String requestPath = "/__test/errors" + path;
+
+		return mockMvc.perform(get(requestPath))
+				.andExpect(status().is(status.value()))
+				.andExpect(jsonPath("$.status").value(status.value()))
+				.andExpect(jsonPath("$.error").value(status.getReasonPhrase()))
+				.andExpect(jsonPath("$.message").value(message))
+				.andExpect(jsonPath("$.code").value(code))
+				.andExpect(jsonPath("$.path").value(requestPath))
+				.andExpect(jsonPath("$.requestId").value("req-1"))
 				.andExpect(jsonPath("$.details").doesNotExist());
 	}
 

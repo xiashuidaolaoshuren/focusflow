@@ -8,6 +8,11 @@ components:
       required:
       - "blockerTaskId"
       type: "object"
+    AiCapabilitiesResponse:
+      properties:
+        aiAssist:
+          type: "boolean"
+      type: "object"
     Assumptions:
       properties:
         horizonWorkingDays:
@@ -1077,6 +1082,18 @@ paths:
           description: "Created"
       tags:
       - "auth-controller"
+  /api/capabilities:
+    get:
+      operationId: "getCapabilities"
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AiCapabilitiesResponse"
+          description: "OK"
+      tags:
+      - "ai-capabilities-controller"
   /api/commitments:
     get:
       operationId: "list_1"

@@ -1,6 +1,10 @@
 package com.focusflow.common.error;
 
+import com.focusflow.ai.AiAssistDisabledException;
+import com.focusflow.ai.AiInvalidResponseException;
 import com.focusflow.ai.AiProviderException;
+import com.focusflow.ai.AiRateLimitedException;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/__test/errors")
 public class GlobalExceptionHandlerTestController {
+
+	static final String PRIVATE_PROVIDER_MESSAGE = "private provider diagnostic: upstream request id 42";
 
 	@GetMapping("/not-found")
 	void notFound() {
@@ -25,7 +31,25 @@ public class GlobalExceptionHandlerTestController {
 
 	@GetMapping("/ai-provider")
 	void aiProvider() {
-		throw new AiProviderException("provider failed");
+		throw new AiProviderException(PRIVATE_PROVIDER_MESSAGE);
+	}
+
+	@Hidden
+	@GetMapping("/ai-disabled")
+	void aiDisabled() {
+		throw new AiAssistDisabledException();
+	}
+
+	@Hidden
+	@GetMapping("/ai-invalid-response")
+	void aiInvalidResponse() {
+		throw new AiInvalidResponseException(PRIVATE_PROVIDER_MESSAGE);
+	}
+
+	@Hidden
+	@GetMapping("/ai-rate-limited")
+	void aiRateLimited() {
+		throw new AiRateLimitedException();
 	}
 
 	@GetMapping("/generic")
