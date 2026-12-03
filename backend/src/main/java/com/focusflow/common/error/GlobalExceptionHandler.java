@@ -1,6 +1,9 @@
 package com.focusflow.common.error;
 
+import com.focusflow.ai.AiAssistDisabledException;
+import com.focusflow.ai.AiInvalidResponseException;
 import com.focusflow.ai.AiProviderException;
+import com.focusflow.ai.AiRateLimitedException;
 import com.focusflow.dependency.BrokenDependencyOrderException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
@@ -157,20 +160,31 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ApiErrorResponse> handleAiProvider(
 			AiProviderException ex, HttpServletRequest request) {
 		log.warn("AI provider failure: {}", ex.getMessage());
-		String safeMessage =
-				ex.getMessage() != null && !ex.getMessage().isBlank()
-						? ex.getMessage()
-						: "AI provider request failed";
+		return aiError(HttpStatus.BAD_GATEWAY, "AI_UNAVAILABLE", "AI provider request failed", request);
+	}
 
-		ApiErrorResponse body =
-				ApiErrorResponse.withoutDetails(
-						HttpStatus.BAD_GATEWAY.value(),
-						HttpStatus.BAD_GATEWAY.getReasonPhrase(),
-						safeMessage,
-						request.getRequestURI(),
-						currentRequestId());
+	@ExceptionHandler(AiAssistDisabledException.class)
+	public ResponseEntity<ApiErrorResponse> handleAiAssistDisabled(HttpServletRequest request) {
+		return aiError(HttpStatus.SERVICE_UNAVAILABLE, "AI_ASSIST_DISABLED", "AI assist is disabled", request);
+	}
 
-		return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(body);
+	@ExceptionHandler(AiInvalidResponseException.class)
+	public ResponseEntity<ApiErrorResponse> handleAiInvalidResponse(HttpServletRequest request) {
+		return aiError(HttpStatus.BAD_GATEWAY, "AI_INVALID_RESPONSE",
+				"AI provider returned an invalid response", request);
+	}
+
+	@ExceptionHandler(AiRateLimitedException.class)
+	public ResponseEntity<ApiErrorResponse> handleAiRateLimited(HttpServletRequest request) {
+		return aiError(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED", "AI request limit reached", request);
+	}
+
+	private ResponseEntity<ApiErrorResponse> aiError(
+			HttpStatus status, String code, String message, HttpServletRequest request) {
+		ApiErrorResponse body = ApiErrorResponse.withoutDetails(
+				status.value(), status.getReasonPhrase(), message, request.getRequestURI(),
+				currentRequestId(), code);
+		return ResponseEntity.status(status).body(body);
 	}
 
 	@ExceptionHandler(Exception.class)

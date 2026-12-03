@@ -27,7 +27,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(properties = "focusflow.openai.api-key=")
 @AutoConfigureMockMvc
 @ActiveProfiles({"test", "dev"})
 @Import(PostgresTestcontainerConfig.class)

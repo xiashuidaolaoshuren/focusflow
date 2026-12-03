@@ -14,6 +14,12 @@ public record OpenAiProperties(
 		Duration retryDelay,
 		Duration maxRetryAfter) {
 
+	static final String API_KEY_PROPERTY = "focusflow.openai.api-key";
+
+	static boolean hasApiKey(String key) {
+		return key != null && !key.isBlank();
+	}
+
 	public OpenAiProperties {
 		if (baseUrl == null || baseUrl.isBlank()) {
 			baseUrl = "https://api.openai.com/v1";
