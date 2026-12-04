@@ -1,5 +1,9 @@
 package com.focusflow.plan;
 
+import com.focusflow.effort.PerformedWorkActual;
+import com.focusflow.schedule.BlockKind;
+import com.focusflow.task.TaskStatus;
+import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
@@ -19,5 +23,11 @@ public class PlanProgressQueryService {
 	public boolean hasRecordedOutcome(Long taskId) {
 		return dailyPlanBlockRepository
 				.existsByDailyPlanTask_TaskReference_IdAndOutcomeIsNotNull(taskId);
+	}
+
+	/** Performed planned actuals for the owner's finished tasks that still have an estimate. */
+	public List<PerformedWorkActual> findPerformedActuals(Long ownerId) {
+		return dailyPlanBlockRepository.findPerformedActualsForDoneEstimatedTasks(
+				ownerId, TaskStatus.DONE, BlockKind.WORK);
 	}
 }
