@@ -1,6 +1,7 @@
 package com.focusflow.task;
 
 import com.focusflow.dependency.DependencyLink;
+import com.focusflow.effort.PerformedWorkActual;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashMap;
@@ -38,6 +39,14 @@ public class TaskQueryService {
 	public List<Task> findPlannableTasksByOwnerId(Long ownerId) {
 		return taskRepository.findByOwner_IdAndStatusInOrderByDueDateAsc(
 				ownerId, List.of(TaskStatus.OPEN, TaskStatus.IN_PROGRESS));
+	}
+
+	public List<TaskHistoryCandidate> findDoneEstimatedHistoryCandidates(Long ownerId) {
+		return taskRepository.findDoneEstimatedHistoryCandidates(ownerId);
+	}
+
+	public List<PerformedWorkActual> findUnplannedActuals(Long ownerId) {
+		return unplannedWorkRepository.findActualsForDoneEstimatedTasks(ownerId);
 	}
 
 	public List<Task> findOwnedTasksByIds(Long ownerId, Collection<Long> taskIds) {
