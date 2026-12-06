@@ -16,7 +16,13 @@ import {
   useTasks,
   useUpdateTask,
 } from '@/features/tasks/hooks'
-import { horizonQueryPrefix, tasksQueryKey } from '@/lib/query'
+import {
+  horizonQueryPrefix,
+  plansByDateQueryPrefix,
+  plansDetailQueryPrefix,
+  plansListQueryPrefix,
+  tasksQueryKey,
+} from '@/lib/query'
 
 vi.mock('@/features/plans/regeneratePrompt', () => ({
   markRegeneratePromptNeeded: vi.fn(),
@@ -265,6 +271,15 @@ describe('useUpdateTask', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: horizonQueryPrefix,
     })
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: plansByDateQueryPrefix,
+    })
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: plansListQueryPrefix,
+    })
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: plansDetailQueryPrefix,
+    })
   })
 
   it('refetches the task list on PROGRESS_CONFLICT without a success invalidation', async () => {
@@ -311,6 +326,37 @@ describe('useUpdateTask', () => {
 describe('useReassessRemainingEffort', () => {
   afterEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('refreshes plan queries after a successful reassessment', async () => {
+    mockedReassessRemainingEffort.mockResolvedValue(undefined as never)
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const { result } = renderHook(() => useReassessRemainingEffort(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    result.current.mutate({
+      id: 1,
+      request: {
+        remainingEffortMinutes: 40,
+        currentDate: '2026-06-15',
+        effortVersion: 2,
+      },
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: plansByDateQueryPrefix })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: plansListQueryPrefix })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: plansDetailQueryPrefix })
   })
 
   it('refetches the task list on PROGRESS_CONFLICT without a success invalidation', async () => {

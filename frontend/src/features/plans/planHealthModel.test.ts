@@ -74,7 +74,7 @@ describe('planHealth', () => {
     expect(health.blocked).toEqual([
       { title: 'Review PR', waitingOn: [12, 13] },
     ])
-    expect(health.unplaced).toEqual([{ title: 'Draft memo' }])
+    expect(health.unplaced).toEqual([{ title: 'Draft memo', sourceTaskId: 77 }])
   })
 
   it('reports empty lists when the plan is healthy', () => {

@@ -25,11 +25,14 @@ export const SAME_DAY_ORDERING_COPY =
 type RemainingEffortControlProps = {
   task: TaskResponse
   onEffortConflict?: () => void
+  /** Opens the Reassess dialog on mount, for corrective actions that go straight to it. */
+  defaultOpen?: boolean
 }
 
 export function RemainingEffortControl({
   task,
   onEffortConflict,
+  defaultOpen = false,
 }: RemainingEffortControlProps) {
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
   const { mutate, isPending } = useReassessRemainingEffort({
@@ -39,8 +42,12 @@ export function RemainingEffortControl({
       onEffortConflict?.()
     },
   })
-  const [isOpen, setIsOpen] = useState(false)
-  const [minutes, setMinutes] = useState('')
+  const [isOpen, setIsOpen] = useState(defaultOpen)
+  const [minutes, setMinutes] = useState(() =>
+    defaultOpen && task.remainingEffortMinutes != null
+      ? String(task.remainingEffortMinutes)
+      : '',
+  )
   const [isUnknown, setIsUnknown] = useState(false)
 
   function resetForm() {

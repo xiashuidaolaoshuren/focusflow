@@ -153,8 +153,78 @@ describe('PlanHealth', () => {
     expect(blocked).toHaveTextContent('1')
 
     const unplacedRow = screen.getByText('Unplaced work').closest('li')!
-    expect(unplacedRow).toHaveTextContent('Draft memo · No estimate')
     expect(unplacedRow).toHaveTextContent('1')
+    const subRow = screen.getByText('Draft memo').closest('li')!
+    expect(subRow).toHaveTextContent('No estimate')
+  })
+
+  it('gives the corrective action only when the live task allows it', () => {
+    const onTaskAction = vi.fn()
+    const openTask = {
+      id: 77,
+      title: 'Draft memo',
+      description: null,
+      priority: 'MEDIUM' as const,
+      status: 'OPEN' as const,
+      dueDate: null,
+      estimatedMinutes: null,
+      remainingEffortMinutes: null,
+      effortVersion: 0,
+      blockedBy: [],
+      blocks: [],
+    }
+    render(
+      <PlanHealth
+        plan={planWith([unplaced('NO_ESTIMATE', 'Draft memo', null)])}
+        tasks={[openTask]}
+        onTaskAction={onTaskAction}
+      />,
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add estimate for Draft memo' }),
+    )
+    expect(onTaskAction).toHaveBeenCalledWith(openTask, 'ADD_ESTIMATE')
+  })
+
+  it('gives set-remaining-effort for an in-progress task', () => {
+    const onTaskAction = vi.fn()
+    const inProgress = {
+      id: 77,
+      title: 'Draft memo',
+      description: null,
+      priority: 'MEDIUM' as const,
+      status: 'IN_PROGRESS' as const,
+      dueDate: null,
+      estimatedMinutes: 60,
+      remainingEffortMinutes: null,
+      effortVersion: 1,
+      blockedBy: [],
+      blocks: [],
+    }
+    render(
+      <PlanHealth
+        plan={planWith([unplaced('NO_ESTIMATE', 'Draft memo', null)])}
+        tasks={[inProgress]}
+        onTaskAction={onTaskAction}
+      />,
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Set remaining effort for Draft memo' }),
+    )
+    expect(onTaskAction).toHaveBeenCalledWith(inProgress, 'SET_REMAINING_EFFORT')
+  })
+
+  it('shows no action when the task is missing or ineligible, or no handler is given', () => {
+    render(
+      <PlanHealth
+        plan={planWith([unplaced('NO_ESTIMATE', 'Draft memo', null)])}
+        tasks={[]}
+        onTaskAction={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: /Add estimate|Set remaining/ })).toBeNull()
   })
 
   it('lays the health rows out in the card itself, with no second bordered box', () => {

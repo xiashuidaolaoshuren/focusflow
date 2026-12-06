@@ -34,19 +34,32 @@ const sampleTask: TaskResponse = {
   blocks: [],
 }
 
-function renderControl(task = sampleTask) {
+function renderControl(
+  task = sampleTask,
+  options: { defaultOpen?: boolean } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
   render(
     <QueryClientProvider client={queryClient}>
-      <RemainingEffortControl task={task} />
+      <RemainingEffortControl task={task} {...options} />
     </QueryClientProvider>,
   )
 }
 
 describe('RemainingEffortControl', () => {
+  it('opens the reassess dialog on mount when defaultOpen is set', () => {
+    mockedUseReassessRemainingEffort.mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof useReassessRemainingEffort>)
+    renderControl(sampleTask, { defaultOpen: true })
+
+    expect(screen.getByRole('alertdialog', { name: 'Reassess remaining effort' })).toBeInTheDocument()
+  })
+
   it('posts RemainingEffortRequest and explains same-day ordering', () => {
     const mutate = vi.fn()
     mockedUseReassessRemainingEffort.mockReturnValue({

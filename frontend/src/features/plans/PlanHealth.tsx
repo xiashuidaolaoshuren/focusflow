@@ -7,15 +7,28 @@ import { Button } from '@/components/ui/button'
 import { actionVisibility } from '@/features/plans/planActionRules'
 import { planHealth } from '@/features/plans/planHealthModel'
 import { formatWaitingOn, indexSnapshotTitles } from '@/features/plans/planSnapshotCopy'
+import {
+  unplacedRowAction,
+  type UnplacedRowAction,
+} from '@/features/plans/unplacedRowAction'
 import type { ReplanControl } from '@/features/plans/useReplanPlan'
 import { formatDuration } from '@/lib/format'
 import { getLocalDateString } from '@/lib/planningDate'
-import type { DailyPlanResponse } from '@/types/api'
+import type { DailyPlanResponse, TaskResponse } from '@/types/api'
+
+const ACTION_LABELS: Record<UnplacedRowAction, string> = {
+  ADD_ESTIMATE: 'Add estimate',
+  SET_REMAINING_EFFORT: 'Set remaining effort',
+}
 
 type PlanHealthProps = {
   plan: DailyPlanResponse | null
   today?: string
   replan?: ReplanControl
+  /** Live tasks, used to choose each unplaced row's corrective action. */
+  tasks?: TaskResponse[]
+  /** Only Today passes this; without it the rows show no actions. */
+  onTaskAction?: (task: TaskResponse, action: UnplacedRowAction) => void
 }
 
 function HealthRow({
@@ -48,6 +61,8 @@ export function PlanHealth({
   plan,
   today = getLocalDateString(),
   replan,
+  tasks = [],
+  onTaskAction,
 }: PlanHealthProps) {
   if (plan == null) {
     return null
@@ -108,12 +123,35 @@ export function PlanHealth({
           icon={<InboxIcon />}
           label="Unplaced work"
           count={health.unplaced.length}
-          detail={
-            health.unplaced.length > 0
-              ? `${health.unplaced.map((entry) => entry.title).join(', ')} · No estimate`
-              : 'None'
-          }
+          detail={health.unplaced.length > 0 ? '' : 'None'}
         />
+        {health.unplaced.map((entry) => {
+          const liveTask = tasks.find((task) => task.id === entry.sourceTaskId)
+          const action = unplacedRowAction(liveTask)
+          return (
+            <li
+              key={entry.sourceTaskId}
+              className="flex items-center gap-3 border-t border-dotted border-border py-2.5 pr-4 pl-11 text-sm"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium">{entry.title}</span>
+                <span className="text-xs leading-4 text-muted-foreground">No estimate</span>
+              </span>
+              {action != null && liveTask != null && onTaskAction != null ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="flex-none"
+                  aria-label={`${ACTION_LABELS[action]} for ${liveTask.title}`}
+                  onClick={() => onTaskAction(liveTask, action)}
+                >
+                  {ACTION_LABELS[action]}
+                </Button>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
 
       {plan.needsRefresh ? (

@@ -19,6 +19,7 @@ import { headerMetaParts, type HeaderMetaPart } from '@/features/plans/headerMet
 import { planlessRailPlan } from '@/features/plans/planlessRail'
 import { PlanActions } from '@/features/plans/PlanActions'
 import { PlanHealth } from '@/features/plans/PlanHealth'
+import type { UnplacedRowAction } from '@/features/plans/unplacedRowAction'
 import { StatsStrip } from '@/features/plans/StatsStrip'
 import { WorkSessions } from '@/features/plans/WorkSessions'
 import { usePlanByDate } from '@/features/plans/hooks'
@@ -30,6 +31,7 @@ import { useSchedulingPreferences } from '@/features/preferences/hooks'
 import { useHorizon } from '@/features/horizon/hooks'
 import { useTasks } from '@/features/tasks/hooks'
 import { MiniTasksCard } from '@/features/tasks/MiniTasksCard'
+import { TaskEditorSheet } from '@/features/tasks/TaskEditorSheet'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { formatClock, formatDateLabel, formatDuration } from '@/lib/format'
 import {
@@ -110,6 +112,12 @@ export function TodayPage() {
   const isMobile = useIsMobile()
   const [density, setDensity] = useState<Density>('comfortable')
   const [selectedBlockId, setSelectedBlockId] = useState<number | null>(null)
+  const [sheetTarget, setSheetTarget] = useState<{
+    task: TaskResponse
+    focus: 'estimate' | 'reassess'
+  } | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetSession, setSheetSession] = useState(0)
   const { tasks } = useTasks()
   const { horizon } = useHorizon()
   const horizonRowByTaskId = useMemo(
@@ -119,6 +127,14 @@ export function TodayPage() {
   const [nowMinutes, setNowMinutes] = useState(() =>
     toClockMinutes(getLocalTimeString()),
   )
+  function openHealthAction(task: TaskResponse, action: UnplacedRowAction) {
+    setSheetTarget({
+      task,
+      focus: action === 'ADD_ESTIMATE' ? 'estimate' : 'reassess',
+    })
+    setSheetSession((session) => session + 1)
+    setSheetOpen(true)
+  }
   const stats = todayStats(plan, planDate, today, nowMinutes)
   const rail =
     plan != null
@@ -396,13 +412,28 @@ export function TodayPage() {
           ) : null}
           {settled && plan != null ? (
             <Panel title="Plan health" bodyClassName="flex flex-col gap-3 p-3">
-              <PlanHealth plan={plan} today={today} replan={replan} />
+              <PlanHealth
+                plan={plan}
+                today={today}
+                replan={replan}
+                {...(readOnly ? {} : { tasks, onTaskAction: openHealthAction })}
+              />
             </Panel>
           ) : null}
           <CommitmentsPanel planDate={planDate} readOnly={readOnly} />
           <MiniTasksCard tasks={tasks} horizonRowByTaskId={horizonRowByTaskId} />
         </div>
       </div>
+
+      {sheetTarget != null ? (
+        <TaskEditorSheet
+          key={sheetSession}
+          open={sheetOpen}
+          task={sheetTarget.task}
+          initialFocus={sheetTarget.focus}
+          onOpenChange={setSheetOpen}
+        />
+      ) : null}
 
       {plan != null && selectedBlock != null ? (
         <OutcomeDialog

@@ -64,7 +64,11 @@ const addBlocker = mutation()
 const removeBlocker = mutation()
 
 function renderSheet(
-  options: { task?: TaskResponse | null; onOpenChange?: (open: boolean) => void } = {},
+  options: {
+    task?: TaskResponse | null
+    onOpenChange?: (open: boolean) => void
+    initialFocus?: 'estimate' | 'reassess'
+  } = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -76,12 +80,31 @@ function renderSheet(
         open
         task={options.task ?? null}
         onOpenChange={options.onOpenChange ?? vi.fn()}
+        {...(options.initialFocus != null ? { initialFocus: options.initialFocus } : {})}
       />
     </QueryClientProvider>,
   )
 }
 
 describe('TaskEditorSheet', () => {
+  it('focuses the Estimate field on open with initialFocus estimate, and sends nothing', async () => {
+    renderSheet({ task: sampleTask, initialFocus: 'estimate' })
+
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: /estimate/i })).toHaveFocus(),
+    )
+    expect(update.mutate).not.toHaveBeenCalled()
+    expect(create.mutate).not.toHaveBeenCalled()
+  })
+
+  it('opens the Reassess dialog with initialFocus reassess', () => {
+    renderSheet({ task: sampleTask, initialFocus: 'reassess' })
+
+    expect(
+      screen.getByRole('alertdialog', { name: 'Reassess remaining effort' }),
+    ).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     Object.defineProperty(window, 'matchMedia', {
       writable: true,

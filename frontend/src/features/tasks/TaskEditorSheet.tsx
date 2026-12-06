@@ -60,6 +60,14 @@ type TaskEditorSheetProps = {
   open: boolean
   task: TaskResponse | null
   onOpenChange: (open: boolean) => void
+  /** Where focus goes on open; 'reassess' opens the Reassess dialog straight away. */
+  initialFocus?: 'estimate' | 'reassess'
+}
+
+function focusEstimateField(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(
+    'form[aria-label="Task details"] input[name="estimatedMinutes"]',
+  )
 }
 
 function toFormValues(task: TaskResponse | null): TaskFormValues {
@@ -85,7 +93,12 @@ function statusOptions(task: TaskResponse | null): TaskStatus[] {
  * The right-side Task editor: one form for creating and editing, with blockers managed
  * beside the task fields.
  */
-export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetProps) {
+export function TaskEditorSheet({
+  open,
+  task,
+  onOpenChange,
+  initialFocus,
+}: TaskEditorSheetProps) {
   const isEdit = task != null
   const { tasks } = useTasks()
   const createMutation = useCreateTask()
@@ -214,7 +227,10 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
 
   return (
     <Sheet open={open} onOpenChange={handleSheetOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-[400px] data-[side=right]:sm:max-w-[400px]">
+      <SheetContent
+        className="w-full gap-0 sm:max-w-[400px] data-[side=right]:sm:max-w-[400px]"
+        initialFocus={initialFocus === 'estimate' ? focusEstimateField : undefined}
+      >
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-md leading-6 font-semibold">
             {isEdit ? 'Edit task' : 'New task'}
@@ -322,7 +338,10 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
                     : 'Starts at the estimate'}
                 </span>
                 {isEdit && liveTask != null ? (
-                  <RemainingEffortControl task={liveTask} />
+                  <RemainingEffortControl
+                    task={liveTask}
+                    defaultOpen={initialFocus === 'reassess'}
+                  />
                 ) : null}
               </div>
             </div>
