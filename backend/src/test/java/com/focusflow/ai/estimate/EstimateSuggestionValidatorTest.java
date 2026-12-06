@@ -44,6 +44,11 @@ class EstimateSuggestionValidatorTest {
 	void validate_rejectsABlankReason() {
 		assertThatThrownBy(() -> validate(new ParsedSuggestion(90, "   ", List.of())))
 				.isInstanceOf(AiInvalidResponseException.class);
+		assertThatThrownBy(() -> validate(new ParsedSuggestion(90, " ", List.of())))
+				.isInstanceOf(AiInvalidResponseException.class);
+		assertThat(
+						validate(new ParsedSuggestion(90, " Writing ", List.of())).reason())
+				.isEqualTo("Writing");
 	}
 
 	@Test
@@ -55,7 +60,13 @@ class EstimateSuggestionValidatorTest {
 
 		ValidatedSuggestion result =
 				EstimateSuggestionValidator.validate(
-						new ParsedSuggestion(90, "ok", List.of(12L, 99L)), history);
+						new ParsedSuggestion(
+								90,
+								"ok",
+								List.of(
+										java.math.BigInteger.valueOf(12),
+										java.math.BigInteger.valueOf(99))),
+						history);
 
 		assertThat(result.basedOn())
 				.containsExactly(new BasedOn(12L, "Write Q1 report", 60, 95));

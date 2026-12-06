@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.focusflow.ai.AiInvalidResponseException;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,27 +17,24 @@ public final class EstimateSuggestionParser {
 		JsonNode root = readTree(objectMapper, content);
 		JsonNode minutes = root.get("minutes");
 		JsonNode reason = root.get("reason");
-		if (minutes == null || !minutes.isIntegralNumber()
+		if (minutes == null || !minutes.isIntegralNumber() || !minutes.canConvertToInt()
 				|| reason == null || !reason.isTextual()) {
 			throw invalid();
 		}
 		return new ParsedSuggestion(minutes.intValue(), reason.textValue(), readIds(root));
 	}
 
-	private static List<Long> readIds(JsonNode root) {
+	private static List<BigInteger> readIds(JsonNode root) {
 		JsonNode ids = root.get("basedOnTaskIds");
-		if (ids == null || ids.isNull()) {
-			return List.of();
-		}
-		if (!ids.isArray()) {
+		if (ids == null || ids.isNull() || !ids.isArray()) {
 			throw invalid();
 		}
-		List<Long> taskIds = new ArrayList<>();
+		List<BigInteger> taskIds = new ArrayList<>();
 		for (JsonNode id : ids) {
 			if (!id.isIntegralNumber()) {
 				throw invalid();
 			}
-			taskIds.add(id.longValue());
+			taskIds.add(id.bigIntegerValue());
 		}
 		return List.copyOf(taskIds);
 	}

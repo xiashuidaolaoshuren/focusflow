@@ -180,6 +180,25 @@ class EstimateSuggestionServiceTest {
 	}
 
 	@Test
+	void suggest_dropsOversizedBasisIdsWithoutMatchingTheirLowBits() {
+		when(client.complete(eq("estimate"), anyString()))
+				.thenReturn(
+						"{\"minutes\": 83, \"reason\": \"ok\", \"basedOnTaskIds\": "
+								+ "[12, 18446744073709551628, -18446744073709551604, 18446744073709551628]}");
+
+		EstimateSuggestionResponse response =
+				service.suggest(new EstimateSuggestionRequest("Write Q2 report", null, null));
+
+		assertThat(response.basedOn())
+				.containsExactly(new BasedOn(12L, "Write Q1 report", 60, 95));
+		assertThat(meterRegistry.counter("focusflow.ai.estimate.basis_dropped").count())
+				.isEqualTo(3.0);
+		assertThatThrownBy(
+						() -> service.suggest(new EstimateSuggestionRequest("Write Q2 report", null, null)))
+				.isInstanceOf(AiRateLimitedException.class);
+	}
+
+	@Test
 	void suggest_countsDroppedBasisIds() {
 		when(client.complete(eq("estimate"), anyString()))
 				.thenReturn(

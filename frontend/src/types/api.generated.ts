@@ -356,6 +356,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/estimate-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["suggest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{id}": {
         parameters: {
             query?: never;
@@ -468,6 +484,15 @@ export interface components {
             horizonWorkingDays?: number;
             pace?: string;
             workingDays?: ("MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY")[];
+        };
+        BasedOn: {
+            /** Format: int32 */
+            actualMinutes?: number;
+            /** Format: int32 */
+            estimatedMinutes?: number;
+            /** Format: int64 */
+            taskId?: number;
+            title?: string;
         };
         BlockProgressRequest: {
             /** Format: int32 */
@@ -610,6 +635,18 @@ export interface components {
             /** Format: int64 */
             taskId?: number;
             title?: string;
+        };
+        EstimateSuggestionRequest: {
+            description?: string;
+            /** Format: int64 */
+            excludeTaskId?: number;
+            title?: string;
+        };
+        EstimateSuggestionResponse: {
+            basedOn?: components["schemas"]["BasedOn"][];
+            /** Format: int32 */
+            minutes?: number;
+            reason?: string;
         };
         FixedBreakRequest: {
             /** @example 14:30:00 */
@@ -1535,6 +1572,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["TaskResponse"];
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateSuggestionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["EstimateSuggestionResponse"];
                 };
             };
         };

@@ -1,6 +1,7 @@
 package com.focusflow.ai.estimate;
 
 import com.focusflow.ai.AiInvalidResponseException;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,7 +14,7 @@ public final class EstimateSuggestionValidator {
 			ParsedSuggestion parsed, List<HistoryTask> history) {
 		List<BasedOn> basedOn = new ArrayList<>();
 		int dropped = 0;
-		for (Long taskId : parsed.basedOnTaskIds()) {
+		for (BigInteger taskId : parsed.basedOnTaskIds()) {
 			HistoryTask task = findByTaskId(history, taskId);
 			if (task == null) {
 				dropped++;
@@ -33,9 +34,9 @@ public final class EstimateSuggestionValidator {
 				dropped);
 	}
 
-	private static HistoryTask findByTaskId(List<HistoryTask> history, Long taskId) {
+	private static HistoryTask findByTaskId(List<HistoryTask> history, BigInteger taskId) {
 		for (HistoryTask task : history) {
-			if (task.taskId() == taskId) {
+			if (BigInteger.valueOf(task.taskId()).equals(taskId)) {
 				return task;
 			}
 		}
@@ -43,7 +44,7 @@ public final class EstimateSuggestionValidator {
 	}
 
 	private static String validReason(String reason) {
-		String trimmed = reason.trim();
+		String trimmed = reason.strip();
 		if (trimmed.isEmpty()) {
 			throw new AiInvalidResponseException("AI provider returned an invalid response");
 		}

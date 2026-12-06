@@ -20,7 +20,8 @@ class EstimateSuggestionParserTest {
 
 		assertThat(parsed.minutes()).isEqualTo(90);
 		assertThat(parsed.reason()).isEqualTo(" Similar writing tasks took about 90 minutes. ");
-		assertThat(parsed.basedOnTaskIds()).containsExactly(12L, 7L);
+		assertThat(parsed.basedOnTaskIds())
+				.containsExactly(java.math.BigInteger.valueOf(12), java.math.BigInteger.valueOf(7));
 	}
 
 	@Test
@@ -79,9 +80,38 @@ class EstimateSuggestionParserTest {
 	}
 
 	@Test
-	void parse_readsAMissingIdListAsEmpty() {
+	void parse_rejectsMinutesThatDoNotFitInAnInt() {
+		assertThatThrownBy(
+						() ->
+								EstimateSuggestionParser.parse(
+										objectMapper,
+										"{\"minutes\": 4294967297, \"reason\": \"ok\", \"basedOnTaskIds\": []}"))
+				.isInstanceOf(AiInvalidResponseException.class);
+		assertThatThrownBy(
+						() ->
+								EstimateSuggestionParser.parse(
+										objectMapper,
+										"{\"minutes\": -4294967295, \"reason\": \"ok\", \"basedOnTaskIds\": []}"))
+				.isInstanceOf(AiInvalidResponseException.class);
+	}
+
+	@Test
+	void parse_rejectsAMissingOrNullIdList() {
+		assertThatThrownBy(
+						() ->
+								EstimateSuggestionParser.parse(
+										objectMapper, "{\"minutes\": 90, \"reason\": \"ok\"}"))
+				.isInstanceOf(AiInvalidResponseException.class);
+		assertThatThrownBy(
+						() ->
+								EstimateSuggestionParser.parse(
+										objectMapper,
+										"{\"minutes\": 90, \"reason\": \"ok\", \"basedOnTaskIds\": null}"))
+				.isInstanceOf(AiInvalidResponseException.class);
 		ParsedSuggestion parsed =
-				EstimateSuggestionParser.parse(objectMapper, "{\"minutes\": 90, \"reason\": \"ok\"}");
+				EstimateSuggestionParser.parse(
+						objectMapper,
+						"{\"minutes\": 90, \"reason\": \"ok\", \"basedOnTaskIds\": []}");
 
 		assertThat(parsed.basedOnTaskIds()).isEmpty();
 	}
