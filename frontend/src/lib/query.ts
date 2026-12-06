@@ -36,6 +36,8 @@ export const schedulingPreferencesQueryKey = ['scheduling-preferences'] as const
 
 export const tasksQueryKey = ['tasks', 'list'] as const
 
+export const capabilitiesQueryKey = ['capabilities'] as const
+
 /** Refetches every view of a plan plus the task list that shares its effort state. */
 export function invalidatePlanQueries(
   queryClient: QueryClient,

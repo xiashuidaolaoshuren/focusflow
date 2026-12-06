@@ -471,6 +471,33 @@ export type HorizonResponse = {
   tasks: HorizonTaskRowResponse[]
 }
 
+/** Mirrors `com.focusflow.ai.dto.AiCapabilitiesResponse` */
+export type AiCapabilitiesResponse = {
+  aiAssist: boolean
+}
+
+/** Mirrors `com.focusflow.ai.dto.EstimateSuggestionRequest` */
+export type EstimateSuggestionRequest = {
+  title: string
+  description?: string | null
+  excludeTaskId?: number | null
+}
+
+/** Mirrors `com.focusflow.ai.dto.BasedOn` */
+export type EstimateSuggestionBasedOn = {
+  taskId: number
+  title: string
+  estimatedMinutes: number
+  actualMinutes: number
+}
+
+/** Mirrors `com.focusflow.ai.dto.EstimateSuggestionResponse` */
+export type EstimateSuggestionResponse = {
+  minutes: number
+  reason: string
+  basedOn: EstimateSuggestionBasedOn[]
+}
+
 type Schemas = components['schemas']
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -503,6 +530,10 @@ type PageContract = FieldsMatch<
 /** Field keys on app DTOs must match OpenAPI component schema keys (namespaced horizon types map to flat schema names). */
 export type ApiContractChecks = Expect<
   FieldsMatch<AddBlockerRequest, 'AddBlockerRequest'> &
+  FieldsMatch<AiCapabilitiesResponse, 'AiCapabilitiesResponse'> &
+  FieldsMatch<EstimateSuggestionRequest, 'EstimateSuggestionRequest'> &
+  FieldsMatch<EstimateSuggestionResponse, 'EstimateSuggestionResponse'> &
+  FieldsMatch<EstimateSuggestionBasedOn, 'BasedOn'> &
     FieldsMatch<BlockProgressRequest, 'BlockProgressRequest'> &
     FieldsMatch<BlockProgressResponse, 'BlockProgressResponse'> &
     FieldsMatch<CommitmentRequest, 'CommitmentRequest'> &
