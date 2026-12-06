@@ -65,7 +65,7 @@ The Gradle wrapper is included, so a global Gradle installation is not required.
    docker compose up -d
    ```
 
-3. Set AI provider variables in `.env` only if you want AI-assisted features. They are optional for planning, registration, login, and task CRUD; generate and re-plan make no provider call and work with an empty key:
+3. Set AI provider variables in `.env` only if you want estimate suggestions. They are optional for planning, registration, login, and task CRUD; generate and re-plan make no provider call and work with an empty key. A suggestion sends the current task title, up to 500 characters of its description, and up to 20 finished-task history entries (task id, title, and estimated and actual minutes) to the provider:
 
    ```env
    OPENAI_API_KEY=your-provider-key

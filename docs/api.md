@@ -123,6 +123,10 @@ Clients should branch on `code`, not `message` copy.
 | `SELF_DEPENDENCY` | **400** | `blockerTaskId` is the same task |
 | `DEPENDENCY_EXISTS` | **409** | That blocker/blocked pair already exists |
 | `DEPENDENCY_CYCLE` | **409** | The new link would close a cycle, including through a Done or Cancelled task |
+| `AI_UNAVAILABLE` | **502** | The estimate provider failed after retries or timed out |
+| `AI_INVALID_RESPONSE` | **502** | The estimate reply was not valid JSON or failed validation |
+| `AI_RATE_LIMITED` | **429** | The owner has used this instance's successful-suggestion allowance |
+| `AI_ASSIST_DISABLED` | **503** | No provider API key is configured |
 
 ## Shared schemas
 
@@ -544,6 +548,62 @@ Current user.
 ## Tasks
 
 All task routes require session. Mutations require CSRF.
+
+### `POST /api/tasks/estimate-suggestion`
+
+Suggest a whole-task estimate from the submitted text and up to 20 of the signed-in owner's finished tasks. The route is available only when a provider key is configured. It writes nothing and does not take the owner scheduling lock; saving the estimate still uses `PUT /api/tasks/{id}` or task creation.
+
+**Request body — `EstimateSuggestionRequest`**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `title` | string | yes | Not blank, max 255 |
+| `description` | string | no | No HTTP length limit; the prompt uses at most 500 characters |
+| `excludeTaskId` | integer | no | When editing, excludes that task from the history sent to the provider |
+
+**Response — `EstimateSuggestionResponse`**
+
+```json
+{
+  "minutes": 90,
+  "reason": "Similar writing tasks took about 90 minutes.",
+  "basedOn": [
+    {
+      "taskId": 12,
+      "title": "Write Q2 report",
+      "estimatedMinutes": 60,
+      "actualMinutes": 95
+    }
+  ]
+}
+```
+
+`minutes` is a multiple of 5. Every `basedOn` entry comes from the owner's stored history, not from text returned by the model.
+
+**Responses**
+
+| Status | Body |
+|--------|------|
+| **200** | `EstimateSuggestionResponse` |
+| **400** | Validation failed, including a blank or too-long title, or a malformed body |
+| **401** | Not authenticated |
+| **403** | Missing or invalid CSRF token |
+| **429** | `AI_RATE_LIMITED` |
+| **502** | `AI_UNAVAILABLE` or `AI_INVALID_RESPONSE` |
+| **503** | `AI_ASSIST_DISABLED` |
+
+---
+
+### `GET /api/capabilities`
+
+Requires a session. Returns `{ "aiAssist": true }` when a provider key is configured and `{ "aiAssist": false }` otherwise. It is not a task mutation and needs no CSRF token.
+
+| Status | Body |
+|--------|------|
+| **200** | `{ "aiAssist": boolean }` |
+| **401** | Not authenticated |
+
+---
 
 ### `POST /api/tasks`
 

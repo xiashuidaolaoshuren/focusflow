@@ -33,6 +33,20 @@ components:
             type: "string"
           type: "array"
       type: "object"
+    BasedOn:
+      properties:
+        actualMinutes:
+          format: "int32"
+          type: "integer"
+        estimatedMinutes:
+          format: "int32"
+          type: "integer"
+        taskId:
+          format: "int64"
+          type: "integer"
+        title:
+          type: "string"
+      type: "object"
     BlockProgressRequest:
       properties:
         actualMinutes:
@@ -300,6 +314,30 @@ components:
           format: "int64"
           type: "integer"
         title:
+          type: "string"
+      type: "object"
+    EstimateSuggestionRequest:
+      properties:
+        description:
+          type: "string"
+        excludeTaskId:
+          format: "int64"
+          type: "integer"
+        title:
+          maxLength: 255
+          minLength: 0
+          type: "string"
+      type: "object"
+    EstimateSuggestionResponse:
+      properties:
+        basedOn:
+          items:
+            $ref: "#/components/schemas/BasedOn"
+          type: "array"
+        minutes:
+          format: "int32"
+          type: "integer"
+        reason:
           type: "string"
       type: "object"
     FixedBreakRequest:
@@ -1421,6 +1459,24 @@ paths:
           description: "Created"
       tags:
       - "task-controller"
+  /api/tasks/estimate-suggestion:
+    post:
+      operationId: "suggest"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EstimateSuggestionRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EstimateSuggestionResponse"
+          description: "OK"
+      tags:
+      - "estimate-suggestion-controller"
   /api/tasks/{id}:
     delete:
       operationId: "delete_1"

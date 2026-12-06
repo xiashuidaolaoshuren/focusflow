@@ -10,7 +10,7 @@ FocusFlow AI is a session-based full-stack app:
 
 - **Backend** — Spring Boot (Java 21), JPA/Hibernate, PostgreSQL, Flyway migrations. Exposes a JSON REST API under `/api`.
 - **Frontend** — React, TypeScript, Vite. Talks to the backend through a dev proxy with cookie credentials and CSRF headers.
-- **External AI** — OpenAI-compatible HTTP API for daily-plan ranking (configurable via env vars).
+- **External AI** — optional OpenAI-compatible HTTP API for estimate suggestions. Planning, ranking, and scheduling make no provider call.
 - **Pure scheduler** — `com.focusflow.schedule` places AI-ranked tasks into minute-aligned blocks using preferences, commitments, and cadence rules, placing each task's captured remaining effort rather than its whole-task estimate. A dependent whose active blocker is not fully placed is left unplaced as `BLOCKED`.
 - **Pure effort ledger** — `com.focusflow.effort` folds recorded outcomes and checkpoints into a task's current remaining effort, with no Spring or JPA.
 - **Pure dependency rules** — `com.focusflow.dependency` checks cycles, inherits urgency onto blockers, and repairs order inside ranking groups. It has no Spring, JPA, or HTTP DTOs.
@@ -318,6 +318,8 @@ Missing or unaligned query parameters are **400**. A repair that crosses ranking
 | `OpenAiProperties` / `OpenAiClientConfiguration` | Env-driven model, base URL, API key |
 
 The client returns raw message content; each AI feature owns its prompt, JSON parsing, and validation. Plan generation does not use any `ai` type.
+
+Estimate assist is separate from deterministic planning. `POST /api/tasks/estimate-suggestion` reads only the signed-in owner's finished-task history in a short read-only transaction, calls the provider after that transaction closes, and neither takes the owner scheduling lock nor saves the suggestion. `AiRateLimiter` allows 30 successful suggestions per owner per instance in a sliding hour (`focusflow.ai.rate-limit.per-hour`). An in-flight request reserves capacity; retries share that reservation, a validated reply counts even when it is not saved, and failure releases it. The limit is not a provider-spend cap.
 
 ### `common/error` — API error contract
 
