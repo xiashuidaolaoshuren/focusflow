@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import type { EstimateSuggestionRequest } from '@/types/api'
 
 export type EstimateSuggestionErrorKind =
   | 'unavailable'
@@ -18,6 +19,39 @@ export function estimateSuggestionErrorMessage(
   return kind === 'rateLimited'
     ? SUGGESTION_RATE_LIMITED_MESSAGE
     : SUGGESTION_UNAVAILABLE_MESSAGE
+}
+
+export type SuggestionSnapshot = {
+  title: string
+  description: string
+  estimate: number | null
+  taskId: number | null
+}
+
+/** A reply applies only if nothing the suggestion was based on has changed since the click. */
+export function canApplySuggestion(
+  snapshot: SuggestionSnapshot,
+  current: SuggestionSnapshot,
+): boolean {
+  return (
+    snapshot.title === current.title &&
+    snapshot.description === current.description &&
+    snapshot.estimate === current.estimate &&
+    snapshot.taskId === current.taskId
+  )
+}
+
+export function buildSuggestionRequest(input: {
+  title: string
+  description: string
+  taskId: number | null
+}): EstimateSuggestionRequest {
+  const description = input.description.trim()
+  return {
+    title: input.title.trim(),
+    ...(description === '' ? {} : { description }),
+    ...(input.taskId == null ? {} : { excludeTaskId: input.taskId }),
+  }
 }
 
 export function estimateSuggestionErrorKind(

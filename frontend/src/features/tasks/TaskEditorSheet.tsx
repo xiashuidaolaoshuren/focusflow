@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { DateField } from '@/components/form/DateField'
@@ -30,6 +30,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { SuggestEstimate } from '@/features/ai/SuggestEstimate'
 import { RemainingEffortControl } from '@/features/tasks/RemainingEffortControl'
 import { dependencyErrorMessage } from '@/features/tasks/dependencyCopy'
 import { STATUS_LABELS } from '@/features/tasks/labels'
@@ -109,10 +110,12 @@ export function TaskEditorSheet({
   const updateMutation = useUpdateTask({
     mutationKey: formUpdateTaskMutationKey,
   })
+  const [suggestionError, setSuggestionError] = useState<string | null>(null)
   const {
     control,
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
@@ -129,6 +132,10 @@ export function TaskEditorSheet({
     activeMutation.isError &&
     activeMutation.error instanceof Error &&
     conflictMessage == null
+  const [watchedTitle, watchedDescription, watchedEstimate] = useWatch({
+    control,
+    name: ['title', 'description', 'estimatedMinutes'],
+  })
   const statuses = statusOptions(task)
   const liveTask =
     isEdit && task != null
@@ -380,7 +387,7 @@ export function TaskEditorSheet({
               <Field
                 label="Estimate"
                 name="estimatedMinutes"
-                error={errors.estimatedMinutes?.message}
+                error={errors.estimatedMinutes?.message ?? suggestionError ?? undefined}
                 apiError={apiError}
                 description="Whole task, in minutes"
               >
@@ -395,6 +402,25 @@ export function TaskEditorSheet({
                 )}
               </Field>
             </div>
+
+            <SuggestEstimate
+              title={watchedTitle}
+              description={watchedDescription}
+              estimate={
+                watchedEstimate.trim() === ''
+                  ? null
+                  : Number.parseInt(watchedEstimate, 10)
+              }
+              taskId={isEdit && task != null ? task.id : null}
+              onApply={(minutes, focusEstimate) => {
+                setValue('estimatedMinutes', String(minutes), { shouldDirty: true })
+                if (focusEstimate) {
+                  // the button unmounts once Estimate has a value, so keep focus on the field
+                  focusEstimateField()?.focus()
+                }
+              }}
+              onErrorChange={setSuggestionError}
+            />
 
             {isEdit && task != null ? (
               <div className="flex flex-col gap-2">

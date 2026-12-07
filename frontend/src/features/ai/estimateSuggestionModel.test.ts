@@ -3,9 +3,45 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 
 import {
+  buildSuggestionRequest,
+  canApplySuggestion,
   estimateSuggestionErrorKind,
   estimateSuggestionErrorMessage,
 } from '@/features/ai/estimateSuggestionModel'
+
+const snapshot = {
+  title: 'Draft newsletter',
+  description: 'Monthly update',
+  estimate: null,
+  taskId: 7,
+}
+
+describe('canApplySuggestion', () => {
+  it('is false when the title, description, estimate or task changed', () => {
+    expect(canApplySuggestion(snapshot, { ...snapshot, title: 'Draft' })).toBe(false)
+    expect(canApplySuggestion(snapshot, { ...snapshot, description: '' })).toBe(false)
+    expect(canApplySuggestion(snapshot, { ...snapshot, estimate: 30 })).toBe(false)
+    expect(canApplySuggestion(snapshot, { ...snapshot, taskId: 8 })).toBe(false)
+  })
+
+  it('is true when nothing changed', () => {
+    expect(canApplySuggestion(snapshot, { ...snapshot })).toBe(true)
+  })
+})
+
+describe('buildSuggestionRequest', () => {
+  it('trims the title and omits a blank description when creating', () => {
+    expect(
+      buildSuggestionRequest({ title: '  Draft newsletter ', description: '  ', taskId: null }),
+    ).toEqual({ title: 'Draft newsletter' })
+  })
+
+  it('sends the trimmed description and excludeTaskId when editing', () => {
+    expect(
+      buildSuggestionRequest({ title: 'Draft', description: ' Monthly ', taskId: 7 }),
+    ).toEqual({ title: 'Draft', description: 'Monthly', excludeTaskId: 7 })
+  })
+})
 
 function coded(code: string, status = 502) {
   return new ApiError({ status, message: 'x', code })

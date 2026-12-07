@@ -20,7 +20,13 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn() },
 }))
 
+vi.mock('@/features/ai/hooks', () => ({
+  useCapabilities: vi.fn(),
+  useSuggestEstimate: vi.fn(),
+}))
+
 import { ApiError } from '@/lib/api'
+import { useCapabilities, useSuggestEstimate } from '@/features/ai/hooks'
 import {
   useAddBlocker,
   useCreateTask,
@@ -97,6 +103,151 @@ describe('TaskEditorSheet', () => {
     expect(create.mutate).not.toHaveBeenCalled()
   })
 
+  it('offers Suggest with AI only while Estimate is empty, and excludes the task when editing', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation()
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    const { unmount } = renderSheet()
+    expect(screen.getByRole('button', { name: 'Suggest with AI' })).toBeInTheDocument()
+    unmount()
+
+    const withEstimate = renderSheet({ task: sampleTask })
+    expect(screen.queryByRole('button', { name: 'Suggest with AI' })).not.toBeInTheDocument()
+    withEstimate.unmount()
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+
+    expect(suggest.mutate.mock.calls[0]?.[0]).toEqual({
+      title: 'Write report',
+      description: 'Quarterly summary',
+      excludeTaskId: 1,
+    })
+  })
+
+  it('fills Estimate from a reply without saving, and Save sends the suggested number', async () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        options?.onSuccess?.({ minutes: 90, reason: 'r', basedOn: [] })
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+
+    const estimate = screen.getByLabelText(/estimate/i) as HTMLInputElement
+    expect(estimate.value).toBe('90')
+    expect(update.mutate).not.toHaveBeenCalled()
+
+    fireEvent.submit(screen.getByRole('form', { name: /task details/i }))
+
+    await waitFor(() =>
+      expect(update.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 1,
+          request: expect.objectContaining({ estimatedMinutes: 90 }),
+        }),
+        expect.anything(),
+      ),
+    )
+  })
+
+  it('shows a suggestion error under Estimate, linked to it, and lets a validation error win', async () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onError?: (e: unknown) => void }) => {
+        options?.onError?.(new ApiError({ status: 502, message: 'x', code: 'AI_UNAVAILABLE' }))
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+    const suggestionCopy =
+      "Couldn't get a suggestion. Enter an estimate yourself or try again."
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+
+    const estimate = screen.getByLabelText(/estimate/i)
+    const errorEl = screen.getByText(suggestionCopy).closest('[data-slot="field-error"]')
+    expect(errorEl).not.toBeNull()
+    expect(estimate.getAttribute('aria-describedby')).toContain(errorEl?.id ?? '')
+
+    fireEvent.change(estimate, { target: { value: '0' } })
+    fireEvent.submit(screen.getByRole('form', { name: /task details/i }))
+
+    expect(await screen.findByText('Estimated minutes must be at least 1')).toBeInTheDocument()
+    expect(screen.queryByText(suggestionCopy)).not.toBeInTheDocument()
+  })
+
+  it('moves focus to Estimate after a fill that was requested from the button', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        options?.onSuccess?.({ minutes: 90, reason: 'r', basedOn: [] })
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    const button = screen.getByRole('button', { name: 'Suggest with AI' })
+    button.focus()
+    fireEvent.click(button)
+    expect(screen.getByLabelText(/estimate/i)).toHaveFocus()
+  })
+
+  it('leaves focus where the user has it when a fill arrives', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        options?.onSuccess?.({ minutes: 45, reason: 'r', basedOn: [] })
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    const dueInput = screen.getByLabelText(/due date/i)
+    dueInput.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+
+    expect(dueInput).toHaveFocus()
+  })
+
+  it('sends no suggestion on open with initialFocus estimate, even with AI on', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation()
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null }, initialFocus: 'estimate' })
+
+    expect(suggest.mutate).not.toHaveBeenCalled()
+  })
+
   it('opens the Reassess dialog with initialFocus reassess', () => {
     renderSheet({ task: sampleTask, initialFocus: 'reassess' })
 
@@ -141,6 +292,12 @@ describe('TaskEditorSheet', () => {
     )
     vi.mocked(useReassessRemainingEffort).mockReturnValue(
       mutation() as unknown as ReturnType<typeof useReassessRemainingEffort>,
+    )
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: false,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      mutation() as unknown as ReturnType<typeof useSuggestEstimate>,
     )
     vi.clearAllMocks()
   })
