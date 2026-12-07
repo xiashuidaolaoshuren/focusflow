@@ -316,6 +316,9 @@ Missing or unaligned query parameters are **400**. A repair that crosses ranking
 | `OpenAiCompletionClient` | OpenAI-compatible HTTP implementation with bounded retry/timeouts and `feature`-tagged Micrometer timers/counters |
 | `AiProviderException` | Provider failures → **502** via `GlobalExceptionHandler` |
 | `OpenAiProperties` / `OpenAiClientConfiguration` | Env-driven model, base URL, API key |
+| `AiAssistAvailability` / `AiCapabilitiesController` | `GET /api/capabilities` — reports `{ aiAssist }` from provider key presence |
+| `AiRateLimiter` / `AiRateLimitProperties` | Per-owner sliding-hour allowance for estimate suggestions (`focusflow.ai.rate-limit.per-hour`, default 30) |
+| `EstimateSuggestionController` / `EstimateSuggestionService` | `ai.estimate` — `POST /api/tasks/estimate-suggestion`; reads finished-task history, prompts `CompletionClient`, validates `minutes` and `basedOn` |
 
 The client returns raw message content; each AI feature owns its prompt, JSON parsing, and validation. Plan generation does not use any `ai` type.
 
@@ -475,7 +478,8 @@ The React app mirrors backend feature boundaries:
 | HTTP client | `frontend/src/lib/api.ts` | `fetch` with `credentials: 'include'`, CSRF header on mutations |
 | Types | `frontend/src/types/api.ts` | Mirrors backend DTOs |
 | Auth | `features/auth/` | Login/register forms, session hooks |
-| Tasks | `features/tasks/` | List, form, actions, and the remaining-effort reassessment control |
+| Tasks | `features/tasks/` | List, form, actions, and the remaining-effort reassessment control (`RemainingEffortControl`) |
+| AI assist | `features/ai/` | Capability flag (`useCapabilities`), estimate suggestion mutation (`useSuggestEstimate`), stale-reply guard (`estimateSuggestionModel.ts`), `SuggestEstimate` |
 | Preferences | `features/preferences/` | Settings form, GET/PUT helpers, effective-defaults copy |
 | Commitments | `features/commitments/` | Dated window CRUD for the planning date |
 | Plans | `features/plans/` | Generate/re-plan card, `DailyPlanView` with the composed rail, `BlockProgressDialog`, `UnplannedWorkForm`, `RevisionSelect`, `DayTimeline` rail, history badges, derived warning, delete |
