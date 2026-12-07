@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -21,7 +21,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Field } from '@/components/ui/field'
+import { Field, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
@@ -111,6 +111,7 @@ export function TaskEditorSheet({
     mutationKey: formUpdateTaskMutationKey,
   })
   const [suggestionError, setSuggestionError] = useState<string | null>(null)
+  const suggestionErrorId = useId()
   const {
     control,
     register,
@@ -231,6 +232,9 @@ export function TaskEditorSheet({
       },
     })
   }
+
+  // a validation error on Estimate wins; the suggestion error shows only when there is none
+  const showSuggestionError = suggestionError != null && errors.estimatedMinutes == null
 
   return (
     <Sheet open={open} onOpenChange={handleSheetOpenChange}>
@@ -384,23 +388,33 @@ export function TaskEditorSheet({
                 )}
               />
 
-              <Field
-                label="Estimate"
-                name="estimatedMinutes"
-                error={errors.estimatedMinutes?.message ?? suggestionError ?? undefined}
-                apiError={apiError}
-                description="Whole task, in minutes"
-              >
-                {(fieldControl) => (
-                  <Input
-                    {...register('estimatedMinutes')}
-                    {...fieldControl}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                  />
-                )}
-              </Field>
+              <div className="grid content-start gap-2">
+                <Field
+                  label="Estimate"
+                  name="estimatedMinutes"
+                  error={errors.estimatedMinutes?.message}
+                  apiError={apiError}
+                  description="Whole task, in minutes"
+                >
+                  {(fieldControl) => (
+                    <Input
+                      {...register('estimatedMinutes', {
+                        onChange: () => setSuggestionError(null),
+                      })}
+                      {...fieldControl}
+                      aria-describedby={
+                        showSuggestionError ? suggestionErrorId : fieldControl['aria-describedby']
+                      }
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                    />
+                  )}
+                </Field>
+                {showSuggestionError ? (
+                  <FieldError id={suggestionErrorId}>{suggestionError}</FieldError>
+                ) : null}
+              </div>
             </div>
 
             <SuggestEstimate

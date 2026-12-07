@@ -193,6 +193,50 @@ describe('TaskEditorSheet', () => {
     expect(screen.queryByText(suggestionCopy)).not.toBeInTheDocument()
   })
 
+  it('clears a suggestion error once the user types in Estimate', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onError?: (e: unknown) => void }) => {
+        options?.onError?.(new ApiError({ status: 502, message: 'x', code: 'AI_UNAVAILABLE' }))
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+    fireEvent.change(screen.getByLabelText(/estimate/i), { target: { value: '45' } })
+
+    expect(
+      screen.queryByText("Couldn't get a suggestion. Enter an estimate yourself or try again."),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not mark Estimate invalid for a suggestion error', () => {
+    vi.mocked(useCapabilities).mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+    const suggest = mutation({
+      mutate: vi.fn((_request: unknown, options?: { onError?: (e: unknown) => void }) => {
+        options?.onError?.(new ApiError({ status: 502, message: 'x', code: 'AI_UNAVAILABLE' }))
+      }),
+    })
+    vi.mocked(useSuggestEstimate).mockReturnValue(
+      suggest as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+
+    renderSheet({ task: { ...sampleTask, estimatedMinutes: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest with AI' }))
+
+    expect(
+      screen.getByText("Couldn't get a suggestion. Enter an estimate yourself or try again."),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/estimate/i)).not.toHaveAttribute('aria-invalid')
+  })
+
   it('moves focus to Estimate after a fill that was requested from the button', () => {
     vi.mocked(useCapabilities).mockReturnValue({
       aiAssist: true,

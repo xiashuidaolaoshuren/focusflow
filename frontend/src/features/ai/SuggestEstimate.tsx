@@ -125,16 +125,21 @@ export function SuggestEstimate({
           <p id={disclosureId} className="max-w-[65ch] text-sm text-muted-foreground">
             {blankTitle ? 'Add a title to get a suggestion.' : AI_DISCLOSURE}
           </p>
-          {discarded ? (
-            <p className="text-sm text-muted-foreground">
-              Suggestion discarded because the task changed.
-            </p>
-          ) : null}
+          <div role="status" aria-live="polite">
+            {suggest.isPending ? (
+              <span className="sr-only">Getting a suggestion</span>
+            ) : null}
+            {discarded ? (
+              <p className="text-sm text-muted-foreground">
+                Suggestion discarded because the task changed.
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
       {result != null ? (
-        <div className="grid gap-1 rounded-md border border-border bg-card p-3">
+        <div role="status" aria-live="polite" className="grid gap-1 rounded-md border border-border bg-card p-3">
           <p className="text-xs font-medium tracking-wide uppercase">Suggested estimate</p>
           <p className="flex flex-wrap items-baseline gap-1 gap-x-2">
             <span className="font-mono text-base">{result.minutes}m</span>
@@ -148,7 +153,7 @@ export function SuggestEstimate({
                 {result.basedOn.map((similar) => (
                   <li
                     key={similar.taskId}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-sm"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-sm max-[400px]:grid-cols-1 max-[400px]:gap-0"
                   >
                     <span className="truncate">{similar.title}</span>
                     <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">

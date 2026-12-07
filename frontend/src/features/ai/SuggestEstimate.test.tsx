@@ -128,6 +128,22 @@ describe('SuggestEstimate', () => {
     expect(mutation.mutate).not.toHaveBeenCalled()
   })
 
+  it('announces a pending suggestion through a polite status region', () => {
+    const mutation = suggestionMutation({ isPending: true })
+    mockedUseSuggestEstimate.mockReturnValue(
+      mutation as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+    mockedUseCapabilities.mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+
+    const { getByRole } = render(<SuggestEstimate {...props()} />)
+    const status = getByRole('status')
+
+    expect(status).toHaveAttribute('aria-live', 'polite')
+    expect(status).toHaveTextContent('Getting a suggestion')
+  })
+
   it('applies a reply to Estimate and shows the reason and similar tasks', () => {
     const onApply = vi.fn()
     const mutation = suggestionMutation({
@@ -193,6 +209,27 @@ describe('SuggestEstimate', () => {
 
     expect(onApply).not.toHaveBeenCalled()
     expect(getByText('Suggestion discarded because the task changed.')).toBeInTheDocument()
+    expect(getByRole('status')).toHaveTextContent('Suggestion discarded because the task changed.')
+  })
+
+  it('keeps the suggested result inside a status region', () => {
+    const mutation = suggestionMutation({
+      mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        options?.onSuccess?.({ minutes: 90, reason: 'Similar work.', basedOn: [] })
+      }),
+    })
+    mockedUseSuggestEstimate.mockReturnValue(
+      mutation as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+    mockedUseCapabilities.mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+
+    const { getAllByRole, getByRole } = render(<SuggestEstimate {...props()} />)
+    fireEvent.click(getByRole('button', { name: 'Suggest with AI' }))
+
+    const regions = getAllByRole('status')
+    expect(regions.some((region) => region.textContent?.includes('Suggested estimate'))).toBe(true)
   })
 
   it('never applies a reply that arrives after unmount', () => {
