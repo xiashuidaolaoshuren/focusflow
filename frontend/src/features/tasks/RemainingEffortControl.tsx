@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   AlertDialog,
@@ -25,11 +25,14 @@ export const SAME_DAY_ORDERING_COPY =
 type RemainingEffortControlProps = {
   task: TaskResponse
   onEffortConflict?: () => void
+  /** Opens the Reassess dialog on mount, for corrective actions that go straight to it. */
+  defaultOpen?: boolean
 }
 
 export function RemainingEffortControl({
   task,
   onEffortConflict,
+  defaultOpen = false,
 }: RemainingEffortControlProps) {
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
   const { mutate, isPending } = useReassessRemainingEffort({
@@ -39,9 +42,15 @@ export function RemainingEffortControl({
       onEffortConflict?.()
     },
   })
-  const [isOpen, setIsOpen] = useState(false)
-  const [minutes, setMinutes] = useState('')
+  const [isOpen, setIsOpen] = useState(defaultOpen)
+  const [minutes, setMinutes] = useState(() =>
+    defaultOpen && task.remainingEffortMinutes != null
+      ? String(task.remainingEffortMinutes)
+      : '',
+  )
   const [isUnknown, setIsUnknown] = useState(false)
+  // a dialog opened on mount has no trigger here, so name where focus goes when it closes
+  const reassessButtonRef = useRef<HTMLButtonElement>(null)
 
   function resetForm() {
     setMinutes(
@@ -97,6 +106,7 @@ export function RemainingEffortControl({
         </Alert>
       ) : null}
       <Button
+        ref={reassessButtonRef}
         type="button"
         variant="outline"
         size="sm"
@@ -108,7 +118,7 @@ export function RemainingEffortControl({
       </Button>
 
       <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
-        <AlertDialogContent aria-label="Reassess remaining effort">
+        <AlertDialogContent aria-label="Reassess remaining effort" finalFocus={reassessButtonRef}>
           <AlertDialogHeader>
             <AlertDialogTitle>Reassess remaining effort</AlertDialogTitle>
             <AlertDialogDescription>

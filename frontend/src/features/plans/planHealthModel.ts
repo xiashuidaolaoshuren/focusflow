@@ -10,7 +10,7 @@ export type ShortfallRow = {
 export type PlanHealthView = {
   shortfall: { minutes: number; rows: ShortfallRow[] } | null
   blocked: { title: string; waitingOn: number[] }[]
-  unplaced: { title: string }[]
+  unplaced: { title: string; sourceTaskId: number }[]
 }
 
 function placedMinutesFor(
@@ -63,6 +63,9 @@ export function planHealth(plan: DailyPlanResponse): PlanHealthView {
       })),
     unplaced: plan.unplacedWork
       .filter((entry) => entry.reason === 'NO_ESTIMATE')
-      .map((entry) => ({ title: entry.taskSnapshot.title })),
+      .map((entry) => ({
+        title: entry.taskSnapshot.title,
+        sourceTaskId: entry.taskSnapshot.sourceTaskId,
+      })),
   }
 }

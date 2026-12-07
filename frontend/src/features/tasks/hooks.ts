@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { markRegeneratePromptNeeded } from '@/features/plans/regeneratePrompt'
-import { horizonQueryPrefix, tasksQueryKey } from '@/lib/query'
+import {
+  horizonQueryPrefix,
+  plansByDateQueryPrefix,
+  plansDetailQueryPrefix,
+  plansListQueryPrefix,
+  tasksQueryKey,
+} from '@/lib/query'
 import {
   addBlocker,
   createTask,
@@ -41,6 +47,15 @@ function invalidateTasksAndHorizon(
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: tasksQueryKey }),
     queryClient.invalidateQueries({ queryKey: horizonQueryPrefix }),
+  ])
+}
+
+/** A saved estimate or remaining effort can mark a saved plan as needing refresh. */
+function invalidatePlanPrefixes(queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: plansByDateQueryPrefix }),
+    queryClient.invalidateQueries({ queryKey: plansListQueryPrefix }),
+    queryClient.invalidateQueries({ queryKey: plansDetailQueryPrefix }),
   ])
 }
 
@@ -85,6 +100,7 @@ export function useUpdateTask(options?: UseUpdateTaskOptions) {
     onSuccess: async () => {
       markRegeneratePromptNeeded()
       await invalidateTasksAndHorizon(queryClient)
+      await invalidatePlanPrefixes(queryClient)
     },
     onError: async (error) => {
       if (isProgressConflict(error)) {
@@ -153,6 +169,7 @@ export function useReassessRemainingEffort(
     onSuccess: async () => {
       markRegeneratePromptNeeded()
       await invalidateTasksAndHorizon(queryClient)
+      await invalidatePlanPrefixes(queryClient)
     },
     onError: async (error) => {
       if (isProgressConflict(error)) {

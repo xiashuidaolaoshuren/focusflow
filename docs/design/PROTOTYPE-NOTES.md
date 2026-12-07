@@ -121,3 +121,13 @@ Changed on 2026-11-11 to match the implemented `OutcomeDialog` (T9). Do not rein
 | Partly done < planned; Done ≤ planned + 60 | Partly done > 0; reconcile ≥ 0; no upper bound | Overtime is real work; the server enforces only these rules |
 | Conflict alert with a **Refresh plan** button | One alert: the latest plan has been loaded, check and save again | The app reloads the plan when it handles the conflict, so the button would do nothing |
 | Reconcile had no unknown option | Reassess prefilled with the computed remainder plus **Remaining effort is unknown**; Finish task stays in both modes | A crossing save must send a checkpoint; unknown is a valid one |
+
+## Suggest with AI: the app is authoritative
+
+Changed on 2026-12-06 to match the implemented `SuggestEstimate` and `TaskEditorSheet` (T11). Do not reintroduce the earlier prototype behaviour when rebuilding from the design.
+
+| Earlier prototype | Now | Why |
+|---|---|---|
+| Suggestion error stayed until the next suggestion or sheet close | Typing in Estimate clears the suggestion error | Once the user enters an estimate, the stale error message is no longer needed |
+| Reply moved focus to Estimate unconditionally | Moves focus to Estimate only when focus was on the button, document body, or nowhere at reply time | Avoids stealing focus if the user is editing Title or Description while the request is in flight |
+| Open questions (clear-after-fill, rate-limit hide) | Clearing Estimate after a fill re-shows the button and keeps the previous result visible; rate limit hides the button until the sheet is reopened | Shipped defaults |

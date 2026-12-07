@@ -34,19 +34,59 @@ const sampleTask: TaskResponse = {
   blocks: [],
 }
 
-function renderControl(task = sampleTask) {
+function renderControl(
+  task = sampleTask,
+  options: { defaultOpen?: boolean } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
 
   render(
     <QueryClientProvider client={queryClient}>
-      <RemainingEffortControl task={task} />
+      <RemainingEffortControl task={task} {...options} />
     </QueryClientProvider>,
   )
 }
 
 describe('RemainingEffortControl', () => {
+  it('opens the reassess dialog on mount when defaultOpen is set', () => {
+    mockedUseReassessRemainingEffort.mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof useReassessRemainingEffort>)
+    renderControl(sampleTask, { defaultOpen: true })
+
+    expect(screen.getByRole('alertdialog', { name: 'Reassess remaining effort' })).toBeInTheDocument()
+  })
+
+  it('returns focus to its own Reassess button when a dialog opened on mount is cancelled', async () => {
+    mockedUseReassessRemainingEffort.mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof useReassessRemainingEffort>)
+    // the corrective action on Today that opened the sheet still has focus at mount
+    const outsideTrigger = document.createElement('button')
+    outsideTrigger.textContent = 'Set remaining effort'
+    document.body.appendChild(outsideTrigger)
+    outsideTrigger.focus()
+
+    renderControl(sampleTask, { defaultOpen: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('alertdialog', { name: 'Reassess remaining effort' }),
+      ).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Reassess remaining effort for Write report' }),
+      ).toHaveFocus()
+    })
+    outsideTrigger.remove()
+  })
+
   it('posts RemainingEffortRequest and explains same-day ordering', () => {
     const mutate = vi.fn()
     mockedUseReassessRemainingEffort.mockReturnValue({

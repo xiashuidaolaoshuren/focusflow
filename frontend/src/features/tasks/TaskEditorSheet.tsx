@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { DateField } from '@/components/form/DateField'
@@ -21,7 +21,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Field } from '@/components/ui/field'
+import { Field, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Sheet,
@@ -30,6 +30,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { SuggestEstimate } from '@/features/ai/SuggestEstimate'
 import { RemainingEffortControl } from '@/features/tasks/RemainingEffortControl'
 import { dependencyErrorMessage } from '@/features/tasks/dependencyCopy'
 import { STATUS_LABELS } from '@/features/tasks/labels'
@@ -60,6 +61,14 @@ type TaskEditorSheetProps = {
   open: boolean
   task: TaskResponse | null
   onOpenChange: (open: boolean) => void
+  /** Where focus goes on open; 'reassess' opens the Reassess dialog straight away. */
+  initialFocus?: 'estimate' | 'reassess'
+}
+
+function focusEstimateField(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(
+    'form[aria-label="Task details"] input[name="estimatedMinutes"]',
+  )
 }
 
 function toFormValues(task: TaskResponse | null): TaskFormValues {
@@ -85,7 +94,12 @@ function statusOptions(task: TaskResponse | null): TaskStatus[] {
  * The right-side Task editor: one form for creating and editing, with blockers managed
  * beside the task fields.
  */
-export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetProps) {
+export function TaskEditorSheet({
+  open,
+  task,
+  onOpenChange,
+  initialFocus,
+}: TaskEditorSheetProps) {
   const isEdit = task != null
   const { tasks } = useTasks()
   const createMutation = useCreateTask()
@@ -96,10 +110,13 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
   const updateMutation = useUpdateTask({
     mutationKey: formUpdateTaskMutationKey,
   })
+  const [suggestionError, setSuggestionError] = useState<string | null>(null)
+  const suggestionErrorId = useId()
   const {
     control,
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
@@ -116,6 +133,10 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
     activeMutation.isError &&
     activeMutation.error instanceof Error &&
     conflictMessage == null
+  const [watchedTitle, watchedDescription, watchedEstimate] = useWatch({
+    control,
+    name: ['title', 'description', 'estimatedMinutes'],
+  })
   const statuses = statusOptions(task)
   const liveTask =
     isEdit && task != null
@@ -212,9 +233,15 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
     })
   }
 
+  // a validation error on Estimate wins; the suggestion error shows only when there is none
+  const showSuggestionError = suggestionError != null && errors.estimatedMinutes == null
+
   return (
     <Sheet open={open} onOpenChange={handleSheetOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-[400px] data-[side=right]:sm:max-w-[400px]">
+      <SheetContent
+        className="w-full gap-0 sm:max-w-[400px] data-[side=right]:sm:max-w-[400px]"
+        initialFocus={initialFocus === 'estimate' ? focusEstimateField : undefined}
+      >
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-md leading-6 font-semibold">
             {isEdit ? 'Edit task' : 'New task'}
@@ -322,7 +349,10 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
                     : 'Starts at the estimate'}
                 </span>
                 {isEdit && liveTask != null ? (
-                  <RemainingEffortControl task={liveTask} />
+                  <RemainingEffortControl
+                    task={liveTask}
+                    defaultOpen={initialFocus === 'reassess'}
+                  />
                 ) : null}
               </div>
             </div>
@@ -358,24 +388,53 @@ export function TaskEditorSheet({ open, task, onOpenChange }: TaskEditorSheetPro
                 )}
               />
 
-              <Field
-                label="Estimate"
-                name="estimatedMinutes"
-                error={errors.estimatedMinutes?.message}
-                apiError={apiError}
-                description="Whole task, in minutes"
-              >
-                {(fieldControl) => (
-                  <Input
-                    {...register('estimatedMinutes')}
-                    {...fieldControl}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                  />
-                )}
-              </Field>
+              <div className="grid content-start gap-2">
+                <Field
+                  label="Estimate"
+                  name="estimatedMinutes"
+                  error={errors.estimatedMinutes?.message}
+                  apiError={apiError}
+                  description="Whole task, in minutes"
+                >
+                  {(fieldControl) => (
+                    <Input
+                      {...register('estimatedMinutes', {
+                        onChange: () => setSuggestionError(null),
+                      })}
+                      {...fieldControl}
+                      aria-describedby={
+                        showSuggestionError ? suggestionErrorId : fieldControl['aria-describedby']
+                      }
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                    />
+                  )}
+                </Field>
+                {showSuggestionError ? (
+                  <FieldError id={suggestionErrorId}>{suggestionError}</FieldError>
+                ) : null}
+              </div>
             </div>
+
+            <SuggestEstimate
+              title={watchedTitle}
+              description={watchedDescription}
+              estimate={
+                watchedEstimate.trim() === ''
+                  ? null
+                  : Number.parseInt(watchedEstimate, 10)
+              }
+              taskId={isEdit && task != null ? task.id : null}
+              onApply={(minutes, focusEstimate) => {
+                setValue('estimatedMinutes', String(minutes), { shouldDirty: true })
+                if (focusEstimate) {
+                  // the button unmounts once Estimate has a value, so keep focus on the field
+                  focusEstimateField()?.focus()
+                }
+              }}
+              onErrorChange={setSuggestionError}
+            />
 
             {isEdit && task != null ? (
               <div className="flex flex-col gap-2">

@@ -12,6 +12,12 @@ vi.mock('@/features/plans/hooks', () => ({
 
 vi.mock('@/features/tasks/hooks', () => ({
   useTasks: vi.fn(() => ({ tasks: [] })),
+  useCreateTask: vi.fn(() => ({ mutate: vi.fn(), isPending: false, isError: false, error: null })),
+  useUpdateTask: vi.fn(() => ({ mutate: vi.fn(), isPending: false, isError: false, error: null })),
+  useAddBlocker: vi.fn(() => ({ mutate: vi.fn(), isPending: false, isError: false, error: null })),
+  useRemoveBlocker: vi.fn(() => ({ mutate: vi.fn(), isPending: false, isError: false, error: null })),
+  useReassessRemainingEffort: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  formUpdateTaskMutationKey: ['tasks', 'form-update'],
 }))
 
 vi.mock('@/features/commitments/hooks', () => ({
@@ -62,7 +68,9 @@ import {
   clearRegeneratePrompt,
   markRegeneratePromptNeeded,
 } from '@/features/plans/regeneratePrompt'
-import { progressPlan } from '@/features/plans/planFixtures'
+import { progressPlan, sampleTaskSnapshot } from '@/features/plans/planFixtures'
+import { useTasks } from '@/features/tasks/hooks'
+import type { DailyPlanResponse, TaskResponse } from '@/types/api'
 import { railTestPlan } from '@/features/plans/railFixtures'
 import { getLocalDateString } from '@/lib/planningDate'
 import { TodayPage } from '@/routes/TodayPage'
@@ -143,6 +151,39 @@ function renderToday(initialPath: string) {
   )
 }
 
+const mockedUseTasks = vi.mocked(useTasks)
+
+function draftMemoTask(): TaskResponse {
+  return {
+    id: 77,
+    title: 'Draft memo',
+    description: null,
+    priority: 'MEDIUM',
+    status: 'OPEN',
+    dueDate: null,
+    estimatedMinutes: null,
+    remainingEffortMinutes: null,
+    effortVersion: 0,
+    blockedBy: [],
+    blocks: [],
+  }
+}
+
+function planWithNoEstimate(planDate: string): DailyPlanResponse {
+  return {
+    ...railTestPlan,
+    planDate,
+    unplacedWork: [
+      {
+        reason: 'NO_ESTIMATE',
+        unplacedMinutes: null,
+        taskSnapshot: { ...sampleTaskSnapshot, sourceTaskId: 77, title: 'Draft memo' },
+        blockerSourceTaskIds: [],
+      },
+    ],
+  }
+}
+
 describe('TodayPage', () => {
   beforeEach(() => {
     Object.defineProperty(window, 'matchMedia', {
@@ -159,6 +200,7 @@ describe('TodayPage', () => {
       })),
     })
     mockPlan()
+    mockedUseTasks.mockReturnValue({ tasks: [] } as unknown as ReturnType<typeof useTasks>)
     mockedUseCommitments.mockReturnValue({
       commitments: [],
       isPending: false,
@@ -493,6 +535,28 @@ describe('TodayPage', () => {
     expect(screen.getByTestId('location').textContent).toBe(
       `?date=${getLocalDateString()}`,
     )
+  })
+
+  it('opens the task editor from a Plan health action on today', () => {
+    mockedUseTasks.mockReturnValue({ tasks: [draftMemoTask()] } as unknown as ReturnType<typeof useTasks>)
+    mockPlan({ plan: planWithNoEstimate(getLocalDateString()), hasPlan: true })
+
+    renderToday('/today')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add estimate for Draft memo' }))
+
+    expect(screen.getByRole('heading', { name: 'Edit task' })).toBeInTheDocument()
+  })
+
+  it('shows no Plan health action on a past day', () => {
+    mockedUseTasks.mockReturnValue({ tasks: [draftMemoTask()] } as unknown as ReturnType<typeof useTasks>)
+    mockPlan({ plan: planWithNoEstimate('2000-01-14'), hasPlan: true })
+
+    renderToday('/today?date=2000-01-14')
+
+    expect(
+      screen.queryByRole('button', { name: /Add estimate for|Set remaining effort for/ }),
+    ).not.toBeInTheDocument()
   })
 
   it('renders the Commitments panel for the viewed date', () => {

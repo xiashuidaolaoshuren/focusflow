@@ -1,6 +1,6 @@
 # FocusFlow Roadmap — Enterprise-Grade Planning Iteration
 
-Last updated: 2026-11-29
+Last updated: 2026-12-06
 
 This tracks a multi-milestone iteration aimed at making FocusFlow's planning features closer to enterprise-grade: real scheduling on a clock, rest-aware planning, work that spans days, and the platform hardening needed to carry it. It exists so the milestones after the one currently in progress do not get lost between brainstorming sessions.
 
@@ -14,7 +14,7 @@ This tracks a multi-milestone iteration aimed at making FocusFlow's planning fea
 | 1.2.0 — The scheduled day | Implemented. | [`2026-09-07-focusflow-1.2.0-scheduled-day-design.md`](specs/2026-09-07-focusflow-1.2.0-scheduled-day-design.md); [`2026-09-07-focusflow-1.2.0-scheduled-day-plan.md`](plans/2026-09-07-focusflow-1.2.0-scheduled-day-plan.md) |
 | 1.3.0 — Progress and carry-over | Implementation plan written. | [`2026-10-02-focusflow-1.3.0-progress-carry-over-design.md`](specs/2026-10-02-focusflow-1.3.0-progress-carry-over-design.md); [`2026-10-02-focusflow-1.3.0-progress-carry-over-plan.md`](plans/2026-10-02-focusflow-1.3.0-progress-carry-over-plan.md) |
 | 1.4.0 — Dependencies and the multi-day horizon | Implementation plan written. | [`2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md`](specs/2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md); [`2026-10-12-focusflow-1.4.0-dependencies-horizon-plan.md`](plans/2026-10-12-focusflow-1.4.0-dependencies-horizon-plan.md) |
-| 1.5.0 — Rule-based ranking and AI assist | Implementation in progress. | [`2026-11-26-focusflow-1.5.0-ai-assist-design.md`](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md); [`2026-11-27-focusflow-1.5.0-ai-assist-plan.md`](plans/2026-11-27-focusflow-1.5.0-ai-assist-plan.md) |
+| 1.5.0 — Rule-based ranking and AI assist | Implemented. | [`2026-11-26-focusflow-1.5.0-ai-assist-design.md`](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md); [`2026-11-27-focusflow-1.5.0-ai-assist-plan.md`](plans/2026-11-27-focusflow-1.5.0-ai-assist-plan.md) |
 
 Deferred items with no milestone assigned are listed at the end.
 
@@ -52,7 +52,7 @@ Implementation plan written. See the [1.4.0 design](specs/2026-10-11-focusflow-1
 
 ## 1.5.0 — Rule-based ranking and AI assist
 
-Design written; not yet implemented. See the [1.5.0 design](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md) and [ADR 0036](../adr/0036-rule-based-ranking.md). It replaces AI ranking with Java ordering shared by generate, re-plan, and the horizon; identical ranking inputs produce the same order, but forecast assumptions and saved snapshots can differ from live planning inputs. AI estimate suggestions are explicitly requested, optional, and do not write tasks. The per-owner success limit is not a provider-spend cap; a separate failure cooldown is deferred.
+Implemented. See the [1.5.0 design](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md), the [1.5.0 plan](plans/2026-11-27-focusflow-1.5.0-ai-assist-plan.md), and [ADR 0036](../adr/0036-rule-based-ranking.md). It replaces AI ranking with Java ordering shared by generate, re-plan, and the horizon; identical ranking inputs produce the same order, but forecast assumptions and saved snapshots can differ from live planning inputs. AI estimate suggestions are explicitly requested, optional, and do not write tasks. The per-owner success limit is not a provider-spend cap; a separate failure cooldown is deferred.
 
 ## Deferred, no milestone assigned
 
