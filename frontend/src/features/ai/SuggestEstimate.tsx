@@ -56,75 +56,83 @@ export function SuggestEstimate({
     }
   }, [])
 
-  if (!aiAssist || ((estimate != null || rateLimited) && result == null)) {
+  const showButton = estimate == null && !rateLimited
+  // the status region outlives the button so a discard after typing an estimate is still announced
+  const showStatus = showButton || suggest.isPending || discarded
+
+  if (!aiAssist || (!showStatus && result == null)) {
     return null
   }
 
   return (
     <div className="grid gap-2">
-      {estimate == null && !rateLimited ? (
+      {showStatus ? (
         <div className="flex flex-col items-start gap-1">
-          <Button
-            ref={buttonRef}
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-describedby={disclosureId}
-            aria-busy={suggest.isPending ? true : undefined}
-            disabled={blankTitle || suggest.isPending}
-            onMouseDown={(event) => {
-              // keep focus in Estimate so the click never blurs (and re-validates) the form
-              event.preventDefault()
-            }}
-            onClick={() => {
-              const snapshot: SuggestionSnapshot = { title, description, estimate, taskId }
-              setDiscarded(false)
-              onErrorChange(null)
-              suggest.mutate(
-                buildSuggestionRequest({ title, description, taskId }),
-                {
-                  onError: (error) => {
-                    const kind = estimateSuggestionErrorKind(error)
-                    if (kind === 'disabled') {
-                      return
-                    }
-                    if (kind === 'rateLimited') {
-                      setRateLimited(true)
-                    }
-                    onErrorChange(estimateSuggestionErrorMessage(kind))
-                  },
-                  onSuccess: (response) => {
-                    if (!mounted.current) {
-                      return
-                    }
-                    if (!canApplySuggestion(snapshot, latest.current)) {
-                      setDiscarded(true)
-                      return
-                    }
-                    const active = document.activeElement
-                    const focusEstimate =
-                      active == null ||
-                      active === document.body ||
-                      active === buttonRef.current
-                    setResult(response)
-                    onApply(response.minutes, focusEstimate)
-                  },
-                },
-              )
-            }}
-          >
-            {suggest.isPending ? (
-              <>
-                <Loader2Icon className="animate-spin" aria-hidden="true" />
-                Suggesting…
-              </>
-            ) : (
-              'Suggest with AI'
-            )}
-          </Button>
-          <p id={disclosureId} className="max-w-[65ch] text-sm text-muted-foreground">
-            {blankTitle ? 'Add a title to get a suggestion.' : AI_DISCLOSURE}
-          </p>
+          {showButton ? (
+            <>
+              <Button
+                ref={buttonRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-describedby={disclosureId}
+                aria-busy={suggest.isPending ? true : undefined}
+                disabled={blankTitle || suggest.isPending}
+                onMouseDown={(event) => {
+                  // keep focus in Estimate so the click never blurs (and re-validates) the form
+                  event.preventDefault()
+                }}
+                onClick={() => {
+                  const snapshot: SuggestionSnapshot = { title, description, estimate, taskId }
+                  setDiscarded(false)
+                  onErrorChange(null)
+                  suggest.mutate(
+                    buildSuggestionRequest({ title, description, taskId }),
+                    {
+                      onError: (error) => {
+                        const kind = estimateSuggestionErrorKind(error)
+                        if (kind === 'disabled') {
+                          return
+                        }
+                        if (kind === 'rateLimited') {
+                          setRateLimited(true)
+                        }
+                        onErrorChange(estimateSuggestionErrorMessage(kind))
+                      },
+                      onSuccess: (response) => {
+                        if (!mounted.current) {
+                          return
+                        }
+                        if (!canApplySuggestion(snapshot, latest.current)) {
+                          setDiscarded(true)
+                          return
+                        }
+                        const active = document.activeElement
+                        const focusEstimate =
+                          active == null ||
+                          active === document.body ||
+                          active === buttonRef.current
+                        setResult(response)
+                        onApply(response.minutes, focusEstimate)
+                      },
+                    },
+                  )
+                }}
+              >
+                {suggest.isPending ? (
+                  <>
+                    <Loader2Icon className="animate-spin" aria-hidden="true" />
+                    Suggesting…
+                  </>
+                ) : (
+                  'Suggest with AI'
+                )}
+              </Button>
+              <p id={disclosureId} className="max-w-[65ch] text-sm text-muted-foreground">
+                {blankTitle ? 'Add a title to get a suggestion.' : AI_DISCLOSURE}
+              </p>
+            </>
+          ) : null}
           <div role="status" aria-live="polite">
             {suggest.isPending ? (
               <span className="sr-only">Getting a suggestion</span>

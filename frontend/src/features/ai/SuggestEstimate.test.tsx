@@ -212,6 +212,51 @@ describe('SuggestEstimate', () => {
     expect(getByRole('status')).toHaveTextContent('Suggestion discarded because the task changed.')
   })
 
+  it('announces the discard when the user typed an estimate after the click', () => {
+    const onApply = vi.fn()
+    let reply: ((r: unknown) => void) | undefined
+    const mutation = suggestionMutation({
+      mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        reply = options?.onSuccess
+      }),
+    })
+    mockedUseSuggestEstimate.mockReturnValue(
+      mutation as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+    mockedUseCapabilities.mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+
+    const { getByRole, rerender } = render(
+      <SuggestEstimate {...props({ title: 'Draft', onApply })} />,
+    )
+    fireEvent.click(getByRole('button', { name: 'Suggest with AI' }))
+    rerender(<SuggestEstimate {...props({ title: 'Draft', estimate: 45, onApply })} />)
+    act(() => {
+      reply?.({ minutes: 90, reason: 'r', basedOn: [] })
+    })
+
+    expect(onApply).not.toHaveBeenCalled()
+    expect(getByRole('status')).toHaveTextContent('Suggestion discarded because the task changed.')
+  })
+
+  it('keeps the status region mounted while pending after the user typed an estimate', () => {
+    mockedUseSuggestEstimate.mockReturnValue(
+      suggestionMutation({ isPending: true }) as unknown as ReturnType<typeof useSuggestEstimate>,
+    )
+    mockedUseCapabilities.mockReturnValue({
+      aiAssist: true,
+    } as unknown as ReturnType<typeof useCapabilities>)
+
+    const { getByRole, queryByRole, rerender } = render(
+      <SuggestEstimate {...props({ title: 'Draft' })} />,
+    )
+    rerender(<SuggestEstimate {...props({ title: 'Draft', estimate: 45 })} />)
+
+    expect(getByRole('status')).toHaveTextContent('Getting a suggestion')
+    expect(queryByRole('button', { name: /Suggest/ })).not.toBeInTheDocument()
+  })
+
   it('keeps the suggested result inside a status region', () => {
     const mutation = suggestionMutation({
       mutate: vi.fn((_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {

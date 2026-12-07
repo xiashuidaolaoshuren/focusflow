@@ -60,6 +60,33 @@ describe('RemainingEffortControl', () => {
     expect(screen.getByRole('alertdialog', { name: 'Reassess remaining effort' })).toBeInTheDocument()
   })
 
+  it('returns focus to its own Reassess button when a dialog opened on mount is cancelled', async () => {
+    mockedUseReassessRemainingEffort.mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof useReassessRemainingEffort>)
+    // the corrective action on Today that opened the sheet still has focus at mount
+    const outsideTrigger = document.createElement('button')
+    outsideTrigger.textContent = 'Set remaining effort'
+    document.body.appendChild(outsideTrigger)
+    outsideTrigger.focus()
+
+    renderControl(sampleTask, { defaultOpen: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('alertdialog', { name: 'Reassess remaining effort' }),
+      ).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Reassess remaining effort for Write report' }),
+      ).toHaveFocus()
+    })
+    outsideTrigger.remove()
+  })
+
   it('posts RemainingEffortRequest and explains same-day ordering', () => {
     const mutate = vi.fn()
     mockedUseReassessRemainingEffort.mockReturnValue({

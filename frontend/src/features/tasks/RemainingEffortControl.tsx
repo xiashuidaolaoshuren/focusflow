@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   AlertDialog,
@@ -49,6 +49,8 @@ export function RemainingEffortControl({
       : '',
   )
   const [isUnknown, setIsUnknown] = useState(false)
+  // a dialog opened on mount has no trigger here, so name where focus goes when it closes
+  const reassessButtonRef = useRef<HTMLButtonElement>(null)
 
   function resetForm() {
     setMinutes(
@@ -104,6 +106,7 @@ export function RemainingEffortControl({
         </Alert>
       ) : null}
       <Button
+        ref={reassessButtonRef}
         type="button"
         variant="outline"
         size="sm"
@@ -115,7 +118,7 @@ export function RemainingEffortControl({
       </Button>
 
       <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
-        <AlertDialogContent aria-label="Reassess remaining effort">
+        <AlertDialogContent aria-label="Reassess remaining effort" finalFocus={reassessButtonRef}>
           <AlertDialogHeader>
             <AlertDialogTitle>Reassess remaining effort</AlertDialogTitle>
             <AlertDialogDescription>
