@@ -12,6 +12,10 @@ _Avoid_: Plan item, work block, commitment
 The Task's estimate of its complete effort. It initializes Remaining effort and remains available for comparison.
 _Avoid_: Remaining effort, actual minutes
 
+**Estimate suggestion**:
+An on-request AI proposal of a Task's Whole-task estimate, with a short reason and the finished Tasks it drew on. It changes nothing until the user accepts it.
+_Avoid_: AI estimate, auto-estimate
+
 **Remaining effort**:
 The current estimate of minutes still needed to finish a Task. It is unknown until an estimate or an explicit assessment exists.
 _Avoid_: Actual minutes, whole-task estimate
