@@ -29,3 +29,6 @@ frontend/scripts/
 
 # Design reference prototype (generated in OpenDesign; kept local)
 docs/design/prototype/
+
+# archify visual-check output (regenerated on every check)
+docs/*.visual-check.*

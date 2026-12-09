@@ -1,6 +1,6 @@
 # FocusFlow Roadmap — Enterprise-Grade Planning Iteration
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 This tracks a multi-milestone iteration aimed at making FocusFlow's planning features closer to enterprise-grade: real scheduling on a clock, rest-aware planning, work that spans days, and the platform hardening needed to carry it. It exists so the milestones after the one currently in progress do not get lost between brainstorming sessions.
 
@@ -11,10 +11,12 @@ This tracks a multi-milestone iteration aimed at making FocusFlow's planning fea
 | Milestone | Status | Spec |
 |---|---|---|
 | 1.1.0 — Platform hardening | Implemented and merged. | [`2026-08-26-focusflow-1.1.0-platform-hardening-design.md`](specs/2026-08-26-focusflow-1.1.0-platform-hardening-design.md) |
-| 1.2.0 — The scheduled day | Implemented. | [`2026-09-07-focusflow-1.2.0-scheduled-day-design.md`](specs/2026-09-07-focusflow-1.2.0-scheduled-day-design.md); [`2026-09-07-focusflow-1.2.0-scheduled-day-plan.md`](plans/2026-09-07-focusflow-1.2.0-scheduled-day-plan.md) |
-| 1.3.0 — Progress and carry-over | Implementation plan written. | [`2026-10-02-focusflow-1.3.0-progress-carry-over-design.md`](specs/2026-10-02-focusflow-1.3.0-progress-carry-over-design.md); [`2026-10-02-focusflow-1.3.0-progress-carry-over-plan.md`](plans/2026-10-02-focusflow-1.3.0-progress-carry-over-plan.md) |
-| 1.4.0 — Dependencies and the multi-day horizon | Implementation plan written. | [`2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md`](specs/2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md); [`2026-10-12-focusflow-1.4.0-dependencies-horizon-plan.md`](plans/2026-10-12-focusflow-1.4.0-dependencies-horizon-plan.md) |
-| 1.5.0 — Rule-based ranking and AI assist | Implemented. | [`2026-11-26-focusflow-1.5.0-ai-assist-design.md`](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md); [`2026-11-27-focusflow-1.5.0-ai-assist-plan.md`](plans/2026-11-27-focusflow-1.5.0-ai-assist-plan.md) |
+| 1.2.0 — The scheduled day | Implemented. | [`2026-09-07-focusflow-1.2.0-scheduled-day-design.md`](specs/2026-09-07-focusflow-1.2.0-scheduled-day-design.md) |
+| 1.3.0 — Progress and carry-over | Implemented. | [`2026-10-02-focusflow-1.3.0-progress-carry-over-design.md`](specs/2026-10-02-focusflow-1.3.0-progress-carry-over-design.md) |
+| 1.4.0 — Dependencies and the multi-day horizon | Implemented. | [`2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md`](specs/2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md) |
+| 1.5.0 — Rule-based ranking and AI assist | Implemented. | [`2026-11-26-focusflow-1.5.0-ai-assist-design.md`](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md) |
+
+Implementation plans are removed once their milestone ships; git history keeps them.
 
 Deferred items with no milestone assigned are listed at the end.
 
@@ -44,15 +46,15 @@ Implemented. See the spec and ADRs rather than this outline.
 
 ## 1.3.0 — Progress and carry-over
 
-Implementation plan written. See the [1.3.0 design](specs/2026-10-02-focusflow-1.3.0-progress-carry-over-design.md), the [1.3.0 plan](plans/2026-10-02-focusflow-1.3.0-progress-carry-over-plan.md), and ADRs [`0026`](../adr/0026-checkpointed-remaining-effort.md) and [`0027`](../adr/0027-revision-preserving-replan.md). The placement algorithm is unchanged; planning consumes current remaining effort, and re-planning appends a revision instead of replacing a plan that has outcomes.
+Implemented. See the [1.3.0 design](specs/2026-10-02-focusflow-1.3.0-progress-carry-over-design.md) and ADRs [`0026`](../adr/0026-checkpointed-remaining-effort.md) and [`0027`](../adr/0027-revision-preserving-replan.md). The placement algorithm is unchanged; planning consumes current remaining effort, and re-planning appends a revision instead of replacing a plan that has outcomes.
 
 ## 1.4.0 — Dependencies and the multi-day horizon
 
-Implementation plan written. See the [1.4.0 design](specs/2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md), the [1.4.0 plan](plans/2026-10-12-focusflow-1.4.0-dependencies-horizon-plan.md), and ADRs [`0028`](../adr/0028-inherited-dependency-urgency.md) through [`0035`](../adr/0035-horizon-snapshot-read.md). It overrides the earlier outline: the scheduler does change, by leaving dependents of an unfinished blocker unplaced as `BLOCKED`, and the horizon is a calculated forecast rather than a stored multi-day plan.
+Implemented. See the [1.4.0 design](specs/2026-10-11-focusflow-1.4.0-dependencies-horizon-design.md) and ADRs [`0028`](../adr/0028-inherited-dependency-urgency.md) through [`0035`](../adr/0035-horizon-snapshot-read.md). It overrides the earlier outline: the scheduler does change, by leaving dependents of an unfinished blocker unplaced as `BLOCKED`, and the horizon is a calculated forecast rather than a stored multi-day plan.
 
 ## 1.5.0 — Rule-based ranking and AI assist
 
-Implemented. See the [1.5.0 design](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md), the [1.5.0 plan](plans/2026-11-27-focusflow-1.5.0-ai-assist-plan.md), and [ADR 0036](../adr/0036-rule-based-ranking.md). It replaces AI ranking with Java ordering shared by generate, re-plan, and the horizon; identical ranking inputs produce the same order, but forecast assumptions and saved snapshots can differ from live planning inputs. AI estimate suggestions are explicitly requested, optional, and do not write tasks. The per-owner success limit is not a provider-spend cap; a separate failure cooldown is deferred.
+Implemented. See the [1.5.0 design](specs/2026-11-26-focusflow-1.5.0-ai-assist-design.md) and [ADR 0036](../adr/0036-rule-based-ranking.md). It replaces AI ranking with Java ordering shared by generate, re-plan, and the horizon; identical ranking inputs produce the same order, but forecast assumptions and saved snapshots can differ from live planning inputs. AI estimate suggestions are explicitly requested, optional, and do not write tasks. The per-owner success limit is not a provider-spend cap; a separate failure cooldown is deferred.
 
 ## Deferred, no milestone assigned
 

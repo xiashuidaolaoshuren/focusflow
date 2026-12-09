@@ -11,9 +11,9 @@ FocusFlow AI is a Java-first full-stack app. A Spring Boot backend manages tasks
 
 ## Screenshots
 
-| Today's scheduled day | Task inventory |
+| Today's scheduled day | Task inventory with an AI estimate suggestion |
 |---|---|
-| ![Today](docs/screenshots/1-today-daily-plan.png) | ![Tasks](docs/screenshots/2-tasks-inventory.png) |
+| ![Today](docs/screenshots/1-today-daily-plan.png) | ![Tasks with Suggest with AI](docs/screenshots/2-tasks-inventory.png) |
 
 | Multi-day horizon forecast | Architecture |
 |---|---|
